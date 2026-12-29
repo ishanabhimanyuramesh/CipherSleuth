@@ -32,7 +32,10 @@ def cs_solve(workdir):
             "solved": writeups.is_solved(rep),
             "candidates": [{"state": c["state"], "value": c["value"]} for c in rep["candidates"]],
             "findings": [{"severity": f["severity"], "title": f["title"], "rule": f["rule"],
-                          "label": f["label"], "confidence": float(f["confidence"])}
+                          "label": f["label"], "confidence": float(f["confidence"]),
+                          "description": f.get("description", ""),
+                          "attack": (f.get("data") or {}).get("attack"),
+                          "interactive": bool((f.get("data") or {}).get("interactive"))}
                          for f in rep["findings"]],
             "summary": rep["challenge"].get("summary") or {},
         }
@@ -121,9 +124,29 @@ async function runInvestigation(entries, label) {
 function render(res, label, secs) {
   $("r-title").textContent = `Result — ${label}`;
   const verdict = $("r-verdict");
-  verdict.innerHTML = res.solved
-    ? `<span class="pill v">solved</span> <span style="color:var(--mut);font-size:14px">plaintext recovered in the browser</span>`
-    : `<span class="pill c">no recovery</span> <span style="color:var(--mut);font-size:14px">no plaintext recovered for these inputs</span>`;
+  const diagnoses = (res.findings || []).filter(x => x.interactive);
+  if (res.solved) {
+    verdict.innerHTML = `<span class="pill v">solved</span> <span style="color:var(--mut);font-size:14px">plaintext recovered in the browser</span>`;
+  } else if (diagnoses.length) {
+    verdict.innerHTML = `<span class="pill d">weakness identified</span> <span style="color:var(--mut);font-size:14px">interactive challenge — the flag is served by a protocol, not in the files</span>`;
+  } else {
+    verdict.innerHTML = `<span class="pill c">no recovery</span> <span style="color:var(--mut);font-size:14px">no plaintext recovered for these inputs</span>`;
+  }
+
+  const diag = $("r-diagnosis");
+  if (!res.solved && diagnoses.length) {
+    let html = `<div class="diag"><h3>How to solve this challenge</h3>`;
+    for (const x of diagnoses) {
+      html += `<div class="diag-item"><div class="diag-h">${esc(x.title)}` +
+              (x.attack ? ` <span class="diag-tag">${esc(x.attack)}</span>` : "") + `</div>` +
+              `<p>${esc(x.description)}</p></div>`;
+    }
+    diag.innerHTML = html + `</div>`;
+    diag.classList.remove("hidden");
+  } else {
+    diag.innerHTML = "";
+    diag.classList.add("hidden");
+  }
 
   const vals = $("r-values");
   vals.innerHTML = "";

@@ -109,6 +109,57 @@ def test_syntax_error_is_recorded_not_raised(tmp_path):
     assert res.errors or found == {}
 
 
+def test_chosen_modulus_forgery(tmp_path):
+    found, _ = rules(tmp_path, """
+        from utils import listener
+        def handle(your_input):
+            n = int(your_input['pubkey'], 16)
+            e = int(your_input['e'], 16)
+            if pow(SIGNATURE, e, n) == DIGEST:
+                return FLAG
+        listener.start_server(port=1337)
+    """)
+    assert "rsa_chosen_modulus_forgery" in found
+    assert found["rsa_chosen_modulus_forgery"].data["interactive"] is True
+    assert "interactive_challenge" in found
+
+
+def test_hash_equality_oracle(tmp_path):
+    found, _ = rules(tmp_path, """
+        import hashlib
+        def auth(password, salt, hashed):
+            return hashlib.sha256(password + salt).hexdigest() == hashed
+        for _ in range(10):
+            hashed = input('[hash] ')
+            auth(SECRET, b'salt', hashed)
+    """)
+    assert "hash_equality_oracle" in found
+    assert "interactive_challenge" in found
+
+
+def test_checksum_is_not_a_hash_oracle(tmp_path):
+    # raw[-4:] is a derived slice, not a value handed in whole: not an auth oracle.
+    found, _ = rules(tmp_path, """
+        import hashlib
+        def check(msg):
+            raw = decode(msg)
+            return raw[-4:] == hashlib.sha256(raw[:-4]).digest()[:4]
+    """)
+    assert "hash_equality_oracle" not in found
+
+
+def test_offline_rsa_script_is_not_interactive(tmp_path):
+    found, _ = rules(tmp_path, """
+        from Crypto.Util.number import getPrime
+        n = getPrime(512) * getPrime(512)
+        e = 65537
+        c = pow(1234567, e, n)
+        print(n, e, c)
+    """)
+    assert "interactive_challenge" not in found
+    assert "rsa_chosen_modulus_forgery" not in found
+
+
 def test_non_python_regex_fallback(tmp_path):
     a = make_artifact(tmp_path, "x.js", b"const key = 'supersecret';\nconst n = Math.random();\n")
     res = ScriptInspect().run(a, ctx())

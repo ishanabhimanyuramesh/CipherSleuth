@@ -392,6 +392,197 @@ def rule_cipher_family(src: PySource) -> Tuple[List[Finding], List[str]]:
     return findings, list(families)
 
 
+# ----------------------------------------------- interactive oracle rules ---
+# These recognise *interactive* CTF challenges, where the flag lives on a
+# server and is released only through a protocol. A static tool cannot fetch
+# the flag, but it can name the weakness and the attack, which is the lead a
+# solver actually needs. See rule_interactive_oracle below.
+
+_INPUT_RX = re.compile(r"input|recv|readline|stdin|request", re.I)
+
+
+def _expr_reads_input(node: ast.AST, tainted: Set[str]) -> bool:
+    """True if an expression draws on network/attacker input or a tainted name."""
+    for c in ast.walk(node):
+        if isinstance(c, (ast.Name, ast.Attribute)):
+            k = _target_key(c)
+            if k and k in tainted:
+                return True
+        elif isinstance(c, ast.Call):
+            cn = _call_name(c)
+            if cn == "input" or cn.split(".")[-1] in ("recv", "recvline", "readline", "read"):
+                return True
+        elif isinstance(c, ast.Subscript):
+            base = _target_key(c.value) or _call_name(c.value)
+            if base and _INPUT_RX.search(base):
+                return True
+    return False
+
+
+def _tainted_names(src: PySource) -> Set[str]:
+    """Names (and self.attr keys) whose value derives from attacker input."""
+    tainted: Set[str] = set()
+    for _ in range(6):  # propagate to a fixpoint (shallow in practice)
+        changed = False
+        for n in ast.walk(src.tree):
+            targets, val = None, None
+            if isinstance(n, ast.Assign):
+                targets, val = n.targets, n.value
+            elif isinstance(n, (ast.AnnAssign, ast.NamedExpr)) and n.value is not None:
+                targets, val = [n.target], n.value
+            elif isinstance(n, ast.For):
+                targets, val = [n.target], n.iter
+            if not targets or val is None or not _expr_reads_input(val, tainted):
+                continue
+            for t in targets:
+                for sub in ([t] + (list(t.elts) if isinstance(t, ast.Tuple) else [])):
+                    k = _target_key(sub)
+                    if k and k not in tainted:
+                        tainted.add(k)
+                        changed = True
+        if not changed:
+            break
+    return tainted
+
+
+def detect_interactive(src: PySource):
+    """Spot a long-running service that speaks a protocol. Returns (evidence, kind)."""
+    ev, kind = [], None
+    for call in src.calls():
+        cn = _call_name(call)
+        tail = cn.split(".")[-1]
+        if tail in ("start_server", "serve_forever") or "listener" in cn:
+            ev.append(src.ev(call)); kind = "network service"
+        elif tail in ("bind", "accept") and kind is None:
+            ev.append(src.ev(call)); kind = "socket server"
+    if kind is None:
+        inputs = [c for c in src.calls() if _call_name(c) == "input"]
+        loops = any(isinstance(n, (ast.While, ast.For)) for n in ast.walk(src.tree))
+        if inputs and loops:
+            ev = [src.ev(inputs[0])]; kind = "interactive stdin loop"
+    return (ev[:3], kind) if kind else None
+
+
+def rule_signature_forgery(src: PySource, tainted: Set[str], interactive: bool) -> List[Finding]:
+    """A signature/RSA verification whose MODULUS is attacker-controlled: forgeable."""
+    findings = []
+    rejects_prime = bool(re.search(r"is[_]?[Pp]rime", src.text))
+    for call in src.calls():
+        if _call_name(call).split(".")[-1] != "pow" or len(call.args) != 3:
+            continue
+        mod = call.args[2]
+        modk = _target_key(mod)
+        if not ((modk and modk in tainted) or _expr_reads_input(mod, tainted)):
+            continue
+        exp_user = _expr_reads_input(call.args[1], tainted)
+        conf = 0.7 + 0.1 * interactive + 0.1 * rejects_prime + 0.05 * exp_user
+        findings.append(Finding(
+            rule="rsa_chosen_modulus_forgery",
+            title="RSA signature verified under an attacker-chosen modulus",
+            severity="high",
+            description=(
+                "The verifier computes pow(signature, e, n) where the modulus n (and often e) come straight "
+                "from your input, so you are not constrained by the server's real key. This is a textbook "
+                "signature forgery: pick a smooth composite modulus n you control"
+                f"{' (the server rejects primes, so make it a product of primes)' if rejects_prime else ''}, "
+                "then for each required message compute its PKCS#1 digest and solve pow(signature, e, n) == digest "
+                "for e by a discrete log modulo n (Pohlig-Hellman over your smooth n, combined with CRT). "
+                "Submit (n, e, message) to pass verification. The flag is served by the challenge, so this needs an "
+                "interactive exploit, not static recovery."),
+            evidence=[src.ev(call)], confidence=min(conf, 0.95),
+            data={"interactive": True, "attack": "chosen-modulus signature forgery",
+                  "modulus": modk, "exponent_user_controlled": exp_user}))
+    return findings
+
+
+def rule_hash_oracle(src: PySource, tainted: Set[str]) -> List[Finding]:
+    """A digest compared against an attacker-supplied value: an auth/guessing oracle."""
+    findings, seen = [], set()
+
+    def is_digest(e: ast.AST) -> bool:
+        return any(isinstance(c, ast.Call) and _call_name(c).split(".")[-1] in ("hexdigest", "digest")
+                   for c in ast.walk(e))
+
+    def is_direct_input(b: ast.AST) -> bool:
+        # A value handed in whole (a field, a recv, a bare tainted name) — not a
+        # locally derived slice like a checksum, which keeps checksum == hash out.
+        if isinstance(b, ast.Name):
+            return b.id in tainted
+        if isinstance(b, ast.Call):
+            return _call_name(b) == "input" or _call_name(b).split(".")[-1] in ("recv", "recvline", "readline", "read")
+        if isinstance(b, ast.Subscript):
+            base = _target_key(b.value) or _call_name(b.value)
+            return bool(base and _INPUT_RX.search(base))
+        return False
+
+    for n in ast.walk(src.tree):
+        if not (isinstance(n, ast.Compare) and len(n.ops) == 1 and isinstance(n.ops[0], ast.Eq)):
+            continue
+        for a, b in ((n.left, n.comparators[0]), (n.comparators[0], n.left)):
+            if is_digest(a) and not is_digest(b) and is_direct_input(b):
+                if n.lineno in seen:
+                    continue
+                seen.add(n.lineno)
+                findings.append(Finding(
+                    rule="hash_equality_oracle",
+                    title="Secret authenticated by a hash compared to your input",
+                    severity="high",
+                    description=(
+                        "Authentication succeeds when a hash of a server secret equals a value you send. If any other "
+                        "code path hashes that same secret under parameters you control (a chosen salt, permutation or "
+                        "prefix), it is a leak oracle: vary one position at a time and match the returned digest against "
+                        "the small set of possibilities to recover the secret byte by byte, then authenticate. The "
+                        "secret and flag are server-side, so this is an interactive attack."),
+                    evidence=[src.ev(n)], confidence=0.8,
+                    data={"interactive": True, "attack": "hash preimage / chosen-parameter leak oracle"}))
+                break
+    return findings
+
+
+def rule_secret_sharing(src: PySource) -> List[Finding]:
+    """A flag XOR-split into shares that must each be obtained, then recombined."""
+    xor_funcs = {f.name for f in src.funcs.values()
+                 if any(isinstance(b, ast.BinOp) and isinstance(b.op, ast.BitXor) for b in ast.walk(f))}
+    if "xor" not in {x.lower() for x in xor_funcs}:
+        return []
+    uses_flag = bool(re.search(r"\bFLAG\b", src.text)) and "share" in src.text.lower()
+    if not uses_flag:
+        return []
+    return [Finding(
+        rule="xor_secret_sharing",
+        title="Flag is XOR-split into shares",
+        severity="info",
+        description=("The flag is divided into XOR shares, each released only when a separate check passes. Obtain "
+                     "every share through the challenge's checks, then XOR them together to reconstruct the flag."),
+        evidence=[src.ev(next(iter(src.funcs["xor"].body)))] if "xor" in src.funcs else [],
+        confidence=0.75, data={"attack": "collect XOR shares and recombine"})]
+
+
+def rule_interactive_oracle(src: PySource) -> List[Finding]:
+    """Top-level: recognise interactive challenges and name the exploitable weakness."""
+    tainted = _tainted_names(src)
+    interactive = detect_interactive(src)
+    findings: List[Finding] = []
+    findings += rule_signature_forgery(src, tainted, interactive is not None)
+    findings += rule_hash_oracle(src, tainted)
+    findings += rule_secret_sharing(src)
+    has_crypto = bool(re.search(r"Crypto|hashlib|rsa|ecdsa|pow\s*\(|secrets", src.text))
+    if interactive is not None and (findings or has_crypto):
+        ev, kind = interactive
+        oracle = [f.data.get("attack") for f in findings if f.data.get("interactive")]
+        lead = (" Recognised weakness: " + "; ".join(dict.fromkeys(oracle)) + "."
+                if oracle else " No specific weakness was recognised statically; inspect the protocol by hand.")
+        findings.append(Finding(
+            rule="interactive_challenge",
+            title=f"Interactive challenge ({kind}) — flag is served over a protocol",
+            severity="medium",
+            description=("This file runs a service and the flag is released only through its protocol, so it cannot "
+                         "be recovered by reading the file. An exploit must connect and complete the exchange." + lead),
+            evidence=ev, confidence=0.85,
+            data={"interactive": True, "kind": kind}))
+    return findings
+
+
 _CM_FORM = re.compile(r"(\w+|\d+)\s*\*\s*\w+\s*\*\*\s*2\s*\+\s*1")
 _CM_FORM2 = re.compile(r"\w+\s*\*\*\s*2\s*\*\s*(\w+|\d+)\s*\+\s*1")
 
@@ -504,6 +695,7 @@ class ScriptInspect(Module):
             res.findings += f
             res.facts += facts
             res.findings += rule_weak_prng(src)
+            res.findings += rule_interactive_oracle(src)
             fam_findings, fams = rule_cipher_family(src)
             res.findings += fam_findings
             res.facts += [{"kind": "cipher_family", "family": x, "path": a.display_path} for x in fams]
