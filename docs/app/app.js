@@ -52,8 +52,12 @@ async function boot() {
     status("Loading math & crypto packages (mpmath, pycryptodome)…");
     await pyodide.loadPackage(["micropip", "mpmath", "pycryptodome"]);
     status("Installing the CipherSleuth engine…");
-    const micropip = pyodide.pyimport("micropip");
-    await micropip.install("./ciphersleuth-0.1.0-py3-none-any.whl", { deps: false });
+    // Install inside Python so deps=False is honored (we bring crypto/math via
+    // loadPackage and never want fastapi/uvicorn/pydantic pulled in).
+    await pyodide.runPythonAsync(`
+import micropip
+await micropip.install("./ciphersleuth-0.1.0-py3-none-any.whl", deps=False)
+`);
     await pyodide.runPythonAsync(PY_SETUP);
     await loadSamples();
     status("Ready — pick a sample and press Investigate.", false);
