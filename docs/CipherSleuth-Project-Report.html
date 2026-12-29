@@ -101,7 +101,7 @@
 
   <div class="meta">
     <b>Version</b> 0.1.0 &nbsp;·&nbsp; <b>Runtime</b> Python ≥ 3.9 &nbsp;·&nbsp;
-    <b>Report revision</b> r3 — 2026-12-27<br>
+    <b>Report revision</b> r4 — 2026-12-29<br>
     <span style="font-size:8.6pt">Living document — maintained alongside the codebase</span>
   </div>
   <div class="chips">
@@ -121,11 +121,11 @@
 
   <h3>Contents</h3>
   <table>
-    <tr><td style="width:50%">1 &nbsp;Problem statement and objectives</td><td>6 &nbsp;Implementation details</td></tr>
-    <tr><td>2 &nbsp;Mathematical foundations</td><td>7 &nbsp;Security considerations</td></tr>
-    <tr><td>3 &nbsp;Cryptographic algorithms implemented</td><td>8 &nbsp;Testing and results</td></tr>
+    <tr><td style="width:50%">1 &nbsp;Problem statement and objectives</td><td>6 &nbsp;Security considerations</td></tr>
+    <tr><td>2 &nbsp;Mathematical foundations</td><td>7 &nbsp;Testing and results</td></tr>
+    <tr><td>3 &nbsp;Cryptographic algorithms implemented</td><td>8 &nbsp;Interactive attack library and strategy loop</td></tr>
     <tr><td>4 &nbsp;System architecture</td><td>9 &nbsp;Limitations and future improvements</td></tr>
-    <tr><td>5 &nbsp;Implementation details (continued)</td><td>10 &nbsp;References to academic papers</td></tr>
+    <tr><td>5 &nbsp;Implementation details</td><td>10 &nbsp;References to academic papers</td></tr>
   </table>
 
   <h3>Document revision history</h3>
@@ -134,6 +134,7 @@
     <tr><td>r1</td><td>2026-12-27</td><td>Initial report, through the addition of the lattice toolkit and the static PKCS#1 v1.5 padding-oracle attack.</td></tr>
     <tr><td>r2</td><td>2026-12-27</td><td>Repositioned as a general cryptographic file-decryption tool; generalised terminology and results; plain (non-italic) styling; running footer removed.</td></tr>
     <tr><td>r3</td><td>2026-12-27</td><td>Added automatic dual-audience write-ups (a beginner walkthrough and a technical replication report) generated on every successful recovery.</td></tr>
+    <tr><td>r4</td><td>2026-12-29</td><td>Added the interactive attack library (recognition plus five automated playbooks) and the strategy loop; repositioned from "RSA solver" to an honest CTF cryptographic weakness scanner and solver.</td></tr>
   </table>
 </section>
 
@@ -527,20 +528,47 @@
   <p>The bundled LLL is pure Python; the 1024-bit / dimension-80 reduction takes roughly four minutes, while the 256-bit instance takes about a second. Reduction time grows steeply with dimension and entry size — motivating the <code>MAX_LLL_DIM</code> guard and the future work in §9.</p>
 </section>
 
-<!-- ===================== 8 LIMITS ===================== -->
+<!-- ===================== 8 INTERACTIVE ===================== -->
 <section class="section">
-  <h2>8 · Limitations and future improvements</h2>
+  <h2>8 · Interactive attack library and the strategy loop</h2>
+  <p>Static analysis cannot recover a flag that lives on a running service and is released only through a protocol. CipherSleuth therefore pairs its static recogniser with a library of <b>interactive</b> attack playbooks and a dispatcher that selects among them. This keeps the tool honest: rather than claim to break cryptography it cannot, it recognises a weakness, states the attack, and — where the attack is a known, general technique — carries it out against the live service.</p>
 
-  <h3>8.1 Limitations</h3>
+  <h3>8.1 Recognising interactive weaknesses</h3>
+  <p>The source-inspection module performs a light taint analysis over the Python AST — tracking values that derive from network or attacker input — and flags interactive challenges without executing the code. It names the weakness: chosen-modulus RSA signature forgery (a <code>pow(signature, e, n)</code> verification whose modulus is attacker-controlled), CBC padding oracles, <code>H(secret ‖ message)</code> MACs vulnerable to length extension, linear-congruential PRNGs, hash/permutation leak oracles, and XOR secret-sharing. Each finding states the attack and, where a playbook exists, the exact command to run it. Precision is guarded by negative cases: an offline CBC decrypt is not a padding oracle, and a checksum comparison is not an authentication oracle.</p>
+
+  <h3>8.2 The playbook library</h3>
+  <table>
+    <tr><th>Playbook</th><th>Weakness</th><th>Technique</th></tr>
+    <tr><td>Chosen-modulus forgery</td><td>Verifier accepts an attacker-supplied modulus</td><td>Build a smooth composite <i>n = p·q</i> with the signature a primitive root mod both factors and gcd(<i>p</i>−1, <i>q</i>−1) = 2; forge the exponent by a Pohlig–Hellman discrete log, clearing the one parity obstruction by varying the message</td></tr>
+    <tr><td>Multi-share forgery ("Let's Decrypt")</td><td>As above, flag XOR-split across message patterns</td><td>Forge a matching message per pattern within one session, collect every share, and XOR them to recombine the flag</td></tr>
+    <tr><td>CBC padding oracle</td><td>Padding validity is observable</td><td>Byte-at-a-time recovery of each block's intermediate state from the one leaked bit, with the pad-of-one false-positive guard</td></tr>
+    <tr><td>Hash length extension</td><td>MAC = SHA-256(secret ‖ message)</td><td>Resume a from-scratch SHA-256 from the published digest over the glue padding, sweeping the unknown secret length</td></tr>
+    <tr><td>LCG prediction</td><td>A linear-congruential PRNG leaks outputs</td><td>Solve for (<i>a</i>, <i>c</i>, <i>m</i>) from a handful of outputs and predict the next value</td></tr>
+  </table>
+  <p>Each playbook is transport-agnostic (an in-process handler for deterministic tests, newline-delimited JSON over TCP for live services), adapts to a challenge through a small protocol dataclass, and ships a self-contained reference server, so every attack is demonstrated and tested end to end with no external dependency; all five demos complete in well under a second.</p>
+
+  <h3>8.3 The strategy loop</h3>
+  <p><code>ciphersleuth solve &lt;file&gt; --target host:port --allow-network</code> recognises the weakness in the challenge source, selects the matching playbook, and runs it; <code>--demo</code> runs it against the bundled reference server instead. When several weaknesses are present the dispatcher tries them most-specific first; when none has an automated playbook (for example a hash/permutation oracle whose solution is challenge-specific), the tool reports the static diagnosis rather than failing silently.</p>
+
+  <h3>8.4 Authorization and safety</h3>
+  <p>A tool that connects to and exploits network services is dual-use, so the capability is constrained by design. Interactive attacks connect only to a target the operator names explicitly; the tool never scans or discovers hosts, and <code>--target</code> requires an explicit <code>--allow-network</code> acknowledgement of authorization. This keeps the capability appropriate for CTF practice services and the operator's own labs.</p>
+</section>
+
+<!-- ===================== 9 LIMITS ===================== -->
+<section class="section">
+  <h2>9 · Limitations and future improvements</h2>
+
+  <h3>9.1 Limitations</h3>
   <ul>
     <li><b>Implemented attacks only.</b> CipherSleuth executes the attacks it has been given; it does not recognise genuinely novel constructions or synthesise new attacks. An input it cannot solve signals that a new, generalisable module is needed.</li>
+    <li><b>Interactive playbooks assume their default protocol.</b> A live challenge whose field or option names differ from the defaults needs its protocol dataclass adapted; the attack logic is unchanged.</li>
     <li><b>Pure-Python lattice reduction is slow.</b> Large instances (≥ 1024-bit, dimension ≥ 80) take minutes; there is no BKZ and no native backend.</li>
     <li><b>Platform-dependent containment.</b> The <code>setrlimit</code> caps are Linux-only; elsewhere isolation relies on the wall-clock timeout and process boundary.</li>
     <li><b>No general factoring.</b> Factoring is limited to bounded methods; strong moduli are intentionally left unsolved.</li>
     <li><b>Coverage gaps.</b> No Diffie–Hellman checks, no elliptic-curve/ECDSA attacks, no substitution-cipher solver, no Coppersmith small-roots attacks yet.</li>
   </ul>
 
-  <h3>8.2 Future improvements</h3>
+  <h3>9.2 Future improvements</h3>
   <ul>
     <li><b>Faster lattice reduction:</b> an optional <code>fpylll</code>/<code>flatter</code> backend when available, or a tuned integer-LLL / BKZ, bringing 1024-bit instances to seconds.</li>
     <li><b>More lattice attacks reusing the toolkit:</b> ECDSA/DSA nonce recovery (another direct HNP application) and Coppersmith-style RSA attacks (stereotyped message, partial key). The LLL/HNP infrastructure now exists; only the per-attack framing is outstanding.</li>
@@ -552,7 +580,7 @@
 
 <!-- ===================== 9 REFERENCES ===================== -->
 <section class="section">
-  <h2>9 · References to academic papers</h2>
+  <h2>10 · References to academic papers</h2>
   <ol style="font-size:9.4pt; line-height:1.4">
     <li>A. K. Lenstra, H. W. Lenstra, L. Lovász. “Factoring polynomials with rational coefficients.” Mathematische Annalen 261(4):515–534, 1982. (LLL.)</li>
     <li>D. Bleichenbacher. “Chosen ciphertext attacks against protocols based on the RSA encryption standard PKCS #1.” CRYPTO ’98, LNCS 1462, 1–12, 1998.</li>
@@ -570,7 +598,7 @@
     <li>RSA Laboratories. “PKCS #1: RSA Cryptography Specifications” — v1.5 (RFC 2313, 1998) and v2.2 (RFC 8017, 2016).</li>
     <li>IACR ePrint 2023/032, https://eprint.iacr.org/2023/032 — relevant to the padding-oracle / Hidden Number Problem analysis used here; listed for provenance (full citation to be completed once reviewed).</li>
   </ol>
-  <p style="margin-top:18px; color:var(--mut); font-size:8.6pt">End of report r3. This document is revised as CipherSleuth develops; see the revision history on page 2.</p>
+  <p style="margin-top:18px; color:var(--mut); font-size:8.6pt">End of report r4. This document is revised as CipherSleuth develops; see the revision history on page 2.</p>
 </section>
 
 </body>
