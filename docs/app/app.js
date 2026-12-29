@@ -49,8 +49,8 @@ async function boot() {
   try {
     status("Loading the Python runtime (Pyodide, ~10 MB)…");
     pyodide = await loadPyodide();
-    status("Loading math & crypto packages (mpmath, pycryptodome)…");
-    await pyodide.loadPackage(["micropip", "mpmath", "pycryptodome"]);
+    status("Loading math & crypto packages (mpmath, pycryptodome, sqlite3)…");
+    await pyodide.loadPackage(["micropip", "mpmath", "pycryptodome", "sqlite3"]);
     status("Installing the CipherSleuth engine…");
     // Install inside Python so deps=False is honored (we bring crypto/math via
     // loadPackage and never want fastapi/uvicorn/pydantic pulled in).
