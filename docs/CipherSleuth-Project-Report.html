@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CipherSleuth — Project Report</title>
+<style>
+  :root{
+    --ink:#161b2e; --accent:#3730a3; --accent2:#0e7490; --amber:#b45309;
+    --mut:#5b6478; --line:#dfe3f0; --soft:#f4f5fb; --code:#f6f8fa; --green:#116149;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body{
+    font-family:"Helvetica Neue",Arial,sans-serif; color:var(--ink);
+    font-size:10.6pt; line-height:1.5; margin:0;
+  }
+  @page{ size:A4; margin:18mm 16mm 20mm 16mm; }
+  h1,h2,h3{ color:var(--accent); line-height:1.2; }
+  h2{ font-size:16pt; margin:0 0 .3em; padding-bottom:.2em; border-bottom:2.5px solid var(--accent); }
+  h3{ font-size:12pt; color:var(--accent2); margin:1.1em 0 .3em; }
+  p{ margin:.5em 0; }
+  a{ color:var(--accent); text-decoration:none; }
+  code{ font-family:Menlo,Consolas,monospace; font-size:.9em; background:var(--code);
+        padding:.5px 4px; border-radius:3px; color:#0b1020; }
+  pre{ background:var(--code); border:1px solid var(--line); border-radius:6px;
+       padding:10px 12px; font-family:Menlo,Consolas,monospace; font-size:8.6pt;
+       line-height:1.35; overflow:hidden; white-space:pre; }
+  table{ border-collapse:collapse; width:100%; margin:.7em 0; font-size:9.2pt; }
+  th,td{ border:1px solid var(--line); padding:5px 8px; text-align:left; vertical-align:top; }
+  th{ background:var(--soft); color:var(--accent); font-weight:700; }
+  tr:nth-child(even) td{ background:#fbfbfe; }
+  ul,ol{ margin:.4em 0 .6em; padding-left:1.25em; }
+  li{ margin:.22em 0; }
+  .section{ break-before:page; }
+  .lead{ color:var(--mut); }
+  figure{ margin:1.1em 0; text-align:center; break-inside:avoid; }
+  figcaption{ font-size:8.4pt; color:var(--mut); margin-top:5px; }
+  svg{ max-width:100%; height:auto; }
+  .tag{ display:inline-block; background:var(--soft); border:1px solid var(--line);
+        border-radius:20px; padding:1px 9px; font-size:8pt; color:var(--accent2); margin:1px; }
+  .callout{ background:var(--soft); border-left:4px solid var(--accent2); padding:8px 12px;
+            border-radius:0 6px 6px 0; margin:.7em 0; font-size:9.6pt; }
+
+  /* ---------- Cover ---------- */
+  .cover{ height:245mm; display:flex; flex-direction:column; justify-content:center;
+          text-align:center; break-after:page; position:relative; }
+  .cover .kicker{ letter-spacing:.32em; font-size:9.5pt; color:var(--accent2); text-transform:uppercase; }
+  .cover h1{ font-size:41pt; margin:.15em 0 .05em; color:var(--ink); letter-spacing:-.5px; }
+  .cover .sub{ font-size:13pt; color:var(--mut); margin-bottom:26px; }
+  .cover .meta{ margin:0 auto; font-size:9.6pt; color:var(--mut); }
+  .cover .meta b{ color:var(--ink); }
+  .rule{ width:72px; height:4px; background:var(--amber); margin:16px auto; border-radius:2px; }
+  .chips{ margin-top:26px; }
+  .nd{ font-family:"Helvetica Neue",Arial,sans-serif; }
+</style>
+</head>
+<body>
+
+<!-- ===================== COVER ===================== -->
+<section class="cover">
+  <div class="kicker">Project Report</div>
+  <h1>CipherSleuth</h1>
+  <div class="sub">Automated cryptanalysis and plaintext recovery for encrypted files</div>
+  <div class="rule"></div>
+
+  <!-- hero motif: files -> lattice -> plaintext -->
+  <figure style="margin:8px auto 18px">
+    <svg viewBox="0 0 640 150" width="560" class="nd" role="img" aria-label="encrypted files transformed into plaintext">
+      <g>
+        <rect x="18" y="38" width="54" height="68" rx="5" fill="#eef0fb" stroke="#3730a3" stroke-width="1.5"/>
+        <rect x="34" y="28" width="54" height="68" rx="5" fill="#f7f8fe" stroke="#3730a3" stroke-width="1.5"/>
+        <rect x="50" y="18" width="54" height="68" rx="5" fill="#fff" stroke="#3730a3" stroke-width="1.8"/>
+        <line x1="60" y1="34" x2="94" y2="34" stroke="#9aa3c7" stroke-width="2"/>
+        <line x1="60" y1="44" x2="94" y2="44" stroke="#9aa3c7" stroke-width="2"/>
+        <line x1="60" y1="54" x2="86" y2="54" stroke="#9aa3c7" stroke-width="2"/>
+        <text x="62" y="104" font-size="8.5" fill="#5b6478">encrypted input</text>
+      </g>
+      <path d="M118 60 H176" stroke="#b45309" stroke-width="2.4" marker-end="url(#ah)"/>
+      <g transform="translate(196,14)">
+        <rect x="-8" y="0" width="150" height="112" rx="8" fill="#f4fbfb" stroke="#0e7490" stroke-width="1.5"/>
+        <g stroke="#bfe0e6" stroke-width="1">
+          <path d="M8 18 H126 M8 42 H126 M8 66 H126 M8 90 H126"/>
+          <path d="M20 6 L8 102 M50 6 L38 102 M80 6 L68 102 M110 6 L98 102"/>
+        </g>
+        <line x1="67" y1="60" x2="97" y2="36" stroke="#3730a3" stroke-width="2.6" marker-end="url(#ah2)"/>
+        <circle cx="67" cy="60" r="3.2" fill="#3730a3"/>
+        <text x="30" y="110" font-size="8.5" fill="#0e7490">LLL · lattice</text>
+      </g>
+      <path d="M360 60 H418" stroke="#b45309" stroke-width="2.4" marker-end="url(#ah)"/>
+      <g transform="translate(436,24)">
+        <rect x="0" y="0" width="186" height="78" rx="8" fill="#eafaf2" stroke="#116149" stroke-width="1.6"/>
+        <text x="93" y="34" text-anchor="middle" font-family="Menlo,monospace" font-size="12" fill="#116149" font-weight="bold">PLAINTEXT</text>
+        <text x="93" y="56" text-anchor="middle" font-size="8.5" fill="#5b6478">recovered &amp; verified</text>
+      </g>
+      <defs>
+        <marker id="ah" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 z" fill="#b45309"/></marker>
+        <marker id="ah2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#3730a3"/></marker>
+      </defs>
+    </svg>
+  </figure>
+
+  <div class="meta">
+    <b>Version</b> 0.1.0 &nbsp;·&nbsp; <b>Runtime</b> Python ≥ 3.9 &nbsp;·&nbsp;
+    <b>Report revision</b> r3 — 2026-12-27<br>
+    <span style="font-size:8.6pt">Living document — maintained alongside the codebase</span>
+  </div>
+  <div class="chips">
+    <span class="tag">RSA cryptanalysis</span>
+    <span class="tag">Lattice / LLL</span>
+    <span class="tag">Hidden Number Problem</span>
+    <span class="tag">PKCS#1 v1.5 oracle</span>
+    <span class="tag">Static code analysis</span>
+    <span class="tag">Sandboxed &amp; bounded</span>
+  </div>
+</section>
+
+<!-- ===================== ABSTRACT + TOC ===================== -->
+<section>
+  <h2>Abstract</h2>
+  <p>CipherSleuth is a tool for recovering plaintext from encrypted files in any setting where a cryptographic scheme and its artifacts are available — ciphertext dumps, key files, parameter files, the source that produced them, and archives that contain any of these. It combines a <b>breadth-first triage pipeline</b> (file identification, encoding and classical-cipher detection, archive extraction, static source inspection) with a set of <b>mathematically grounded solvers</b> for RSA and lattice-based attacks. Every recovery is verified mathematically before it is reported, every module runs under explicit resource limits, and supplied scripts are <b>never executed</b>. This report describes the problem the tool addresses, the mathematics and cryptographic algorithms it implements, its architecture and implementation, its security posture, and its measured results — including the end-to-end recovery of plaintext from independently sourced encrypted inputs. On every successful recovery it additionally emits two self-contained HTML write-ups — a plain-language walkthrough and a technical replication report — so a result is legible both to a newcomer and to a practitioner who wants to reproduce it.</p>
+
+  <h3>Contents</h3>
+  <table>
+    <tr><td style="width:50%">1 &nbsp;Problem statement and objectives</td><td>6 &nbsp;Implementation details</td></tr>
+    <tr><td>2 &nbsp;Mathematical foundations</td><td>7 &nbsp;Security considerations</td></tr>
+    <tr><td>3 &nbsp;Cryptographic algorithms implemented</td><td>8 &nbsp;Testing and results</td></tr>
+    <tr><td>4 &nbsp;System architecture</td><td>9 &nbsp;Limitations and future improvements</td></tr>
+    <tr><td>5 &nbsp;Implementation details (continued)</td><td>10 &nbsp;References to academic papers</td></tr>
+  </table>
+
+  <h3>Document revision history</h3>
+  <table>
+    <tr><th style="width:12%">Rev</th><th style="width:22%">Date</th><th>Changes</th></tr>
+    <tr><td>r1</td><td>2026-12-27</td><td>Initial report, through the addition of the lattice toolkit and the static PKCS#1 v1.5 padding-oracle attack.</td></tr>
+    <tr><td>r2</td><td>2026-12-27</td><td>Repositioned as a general cryptographic file-decryption tool; generalised terminology and results; plain (non-italic) styling; running footer removed.</td></tr>
+    <tr><td>r3</td><td>2026-12-27</td><td>Added automatic dual-audience write-ups (a beginner walkthrough and a technical replication report) generated on every successful recovery.</td></tr>
+  </table>
+</section>
+
+<!-- ===================== 1 PROBLEM ===================== -->
+<section class="section">
+  <h2>1 · Problem statement and objectives</h2>
+
+  <h3>1.1 Problem statement</h3>
+  <p>Deployed cryptographic schemes and the encrypted files they produce sometimes contain exploitable weaknesses: weak or malformed parameters, poor padding handling, reused or structured primes, or non-cryptographic randomness. Recovering the plaintext in such cases requires two things: (a) recognising which cryptographic construction and which implementation mistake are present, and (b) executing the corresponding attack correctly. Both steps are error-prone and time-consuming by hand, and the attacks draw on number theory and lattice reduction that are easy to get subtly wrong.</p>
+  <div class="callout">Given an untrusted, unstructured set of files from a cryptographic deployment — ciphertext, keys, parameters, and optionally the source that produced them — <b>automatically triage their content, identify known cryptographic weaknesses, execute bounded and verifiable attacks, and report any recovered plaintext together with its evidence — without ever running the untrusted code and without unbounded computation.</b></div>
+
+  <h3>1.2 Objectives</h3>
+  <ol>
+    <li><b>Automated triage.</b> Identify file types, decode common encodings, detect classical ciphers, and safely expand archives, producing a tree of derived artifacts linked to their origins.</li>
+    <li><b>Static analysis of untrusted code.</b> Inspect supplied scripts without executing them, to recognise constructions, hard-coded keys, weak randomness and parameter definitions.</li>
+    <li><b>Sound cryptanalysis.</b> Implement the common RSA weaknesses and selected lattice attacks, each <b>bounded in time and iterations</b> and each producing a result that is <b>verified mathematically</b> before being reported.</li>
+    <li><b>Safety by construction.</b> Confine all file access to a per-investigation workspace, preserve originals read-only, bound every resource, and expose the local interface only to the host machine behind a session token.</li>
+    <li><b>Explainability.</b> For each finding, record an evidence chain from the recovered value back to the original file, and distinguish decoded, candidate and verified results honestly.</li>
+    <li><b>Extensibility.</b> Make new analysis modules and attacks easy to add behind a uniform module contract.</li>
+  </ol>
+
+  <h3>1.3 Non-goals (version 1.0)</h3>
+  <p>CipherSleuth runs the attacks that are implemented; it does not perform open-ended, novel cryptanalytic reasoning, and it does not attempt general sub-exponential factoring or brute force. A correctly generated key is reported as “no known weakness found”, which is explicitly <b>not</b> a proof of security.</p>
+</section>
+
+<!-- ===================== 2 MATH ===================== -->
+<section class="section">
+  <h2>2 · Mathematical foundations</h2>
+  <p class="lead">The solvers rest on classical number theory and lattice geometry. This section states the facts the implementation relies on.</p>
+
+  <h3>2.1 Modular arithmetic and ℤ/nℤ</h3>
+  <ul>
+    <li><b>GCD and Bézout.</b> The extended Euclidean algorithm gives <code>x, y</code> with <code>ax + by = gcd(a,b)</code>, hence modular inverses <code>a⁻¹ mod n</code> when <code>gcd(a,n)=1</code>.</li>
+    <li><b>Euler’s theorem / totient.</b> For <code>n = pq</code>, <code>φ(n) = (p−1)(q−1)</code>; the private exponent is <code>d ≡ e⁻¹ (mod φ(n))</code> and <code>m ≡ cᵈ (mod n)</code>. For <code>n = ∏ pᵢ^eᵢ</code>, <code>φ(n) = ∏ pᵢ^(eᵢ−1)(pᵢ−1)</code>.</li>
+    <li><b>Chinese Remainder Theorem.</b> Congruences with pairwise-coprime moduli have a unique joint solution modulo their product — used for decryption speed-ups and, centrally, for Håstad’s broadcast attack.</li>
+    <li><b>Integer k-th roots.</b> An exact integer root (bounded Newton/bisection) decides perfect powers and recovers the base — used by the small-exponent and broadcast attacks and the perfect-power factoring test.</li>
+  </ul>
+
+  <h3>2.2 Primality and factorisation</h3>
+  <ul>
+    <li><b>Miller–Rabin</b> probabilistic primality gates factoring and prime generation.</li>
+    <li><b>Fermat factorisation:</b> <code>n = a²−b² = (a−b)(a+b)</code>, fast exactly when the primes are close.</li>
+    <li><b>Pollard’s ρ (Brent):</b> a factor in expected <code>O(p^¼)</code> for the smallest prime <code>p</code>; <b>Pollard’s p−1</b> for smooth <code>p−1</code>. Both time-budgeted.</li>
+    <li><b>Perfect-power detection</b> handles repeated-prime moduli <code>n = pᵏ</code>.</li>
+  </ul>
+
+  <h3>2.3 Continued fractions (Wiener)</h3>
+  <p>If <code>d &lt; n^¼/3</code>, then <code>e/n ≈ k/d</code> and <code>k/d</code> is one of the convergents of the continued-fraction expansion of <code>e/n</code>; testing each convergent recovers <code>d</code>.</p>
+
+  <h3>2.4 Complex multiplication &amp; the Hilbert class polynomial</h3>
+  <p>Some schemes build a prime <code>p</code> with <code>4p − 1 = D·s²</code> for a known square-free <code>D</code>. The <b>CM method</b> then factors <code>n</code>: the Hilbert class polynomial <code>H_D(x)</code> for discriminant <code>−D</code> has roots equal to the <code>j</code>-invariants of elliptic curves with CM by that order. Working in <code>(ℤ/nℤ)[x]/(H_D(x))</code> and using curve arithmetic yields a factor via a GCD. The implementation builds <code>H_D</code> from <code>j = 1728·kleinj(τ)</code> over reduced binary quadratic forms, bounded to small class numbers.</p>
+
+  <h3>2.5 Lattices, LLL and the Hidden Number Problem</h3>
+  <ul>
+    <li><b>Lattice:</b> integer combinations of basis vectors <code>b₁…b_d</code>. The shortest- (SVP) and closest-vector (CVP) problems are hard in general but tractable in low dimension or when a very short vector exists.</li>
+    <li><b>LLL</b> returns, in polynomial time, a basis whose first vector is within an exponential-in-<code>d</code> factor of the shortest; in the dimensions here it finds the shortest vector in practice.</li>
+    <li><b>CVP via Kannan embedding:</b> append the target <code>t</code> as an extra basis row with a weight in a new coordinate; the shortest vector of the enlarged lattice encodes <code>t − v</code> for the closest lattice point <code>v</code>.</li>
+    <li><b>Hidden Number Problem:</b> given many <code>(aᵢ, tᵢ)</code> with <code>aᵢ·x mod n</code> in a short known interval around <code>tᵢ</code>, build a Boneh–Venkatesan lattice and reduce it; once samples over-determine <code>x</code>, it appears as (part of) a short vector.</li>
+  </ul>
+
+  <h3>2.6 PKCS#1 v1.5 padding structure</h3>
+  <p>A type-2 block for a <code>k</code>-byte modulus is <code>00 02 ‖ PS ‖ 00 ‖ M</code> with <code>PS</code> ≥ 8 non-zero bytes. As an integer a conforming block lies in <code>[2B, 3B)</code> with <code>B = 2^(8(k−2))</code>, because the leading <code>00 02</code> fixes the top two bytes. That interval membership is exactly what a padding oracle leaks — connecting the format to the HNP of §2.5.</p>
+
+  <figure>
+    <svg viewBox="0 0 660 150" width="640" class="nd" role="img" aria-label="PKCS#1 v1.5 block and conforming interval">
+      <g font-family="Menlo,monospace" font-size="10">
+        <rect x="20" y="16" width="46" height="34" fill="#fde7df" stroke="#b45309" stroke-width="1.4"/>
+        <text x="43" y="37" text-anchor="middle" fill="#b45309">00</text>
+        <rect x="66" y="16" width="46" height="34" fill="#fde7df" stroke="#b45309" stroke-width="1.4"/>
+        <text x="89" y="37" text-anchor="middle" fill="#b45309">02</text>
+        <rect x="112" y="16" width="150" height="34" fill="#eef0fb" stroke="#3730a3" stroke-width="1.4"/>
+        <text x="187" y="37" text-anchor="middle" fill="#3730a3">PS (≥8 nonzero)</text>
+        <rect x="262" y="16" width="46" height="34" fill="#f1f1f4" stroke="#5b6478" stroke-width="1.4"/>
+        <text x="285" y="37" text-anchor="middle" fill="#5b6478">00</text>
+        <rect x="308" y="16" width="150" height="34" fill="#eafaf2" stroke="#116149" stroke-width="1.4"/>
+        <text x="383" y="37" text-anchor="middle" fill="#116149">M  (message)</text>
+      </g>
+      <text x="20" y="66" font-size="8.5" fill="#5b6478">leading 00 02  ⇒  the block, as an integer, lies in the band below</text>
+      <line x1="40" y1="110" x2="620" y2="110" stroke="#9aa3c7" stroke-width="2"/>
+      <line x1="40" y1="104" x2="40" y2="116" stroke="#9aa3c7" stroke-width="2"/>
+      <line x1="620" y1="104" x2="620" y2="116" stroke="#9aa3c7" stroke-width="2"/>
+      <text x="40" y="132" font-size="9" fill="#5b6478">0</text>
+      <text x="612" y="132" font-size="9" fill="#5b6478">n</text>
+      <rect x="196" y="100" width="58" height="20" fill="#3730a3" opacity="0.85"/>
+      <text x="196" y="96" font-size="9" fill="#3730a3">2B</text>
+      <text x="246" y="96" font-size="9" fill="#3730a3">3B</text>
+      <text x="300" y="114" font-size="9" fill="#3730a3">← conforming interval [2B, 3B)</text>
+    </svg>
+    <figcaption>A conforming PKCS#1 v1.5 block maps to a narrow, known band of integers — the signal the lattice attack exploits.</figcaption>
+  </figure>
+</section>
+
+<!-- ===================== 3 ALGORITHMS ===================== -->
+<section class="section">
+  <h2>3 · Cryptographic algorithms implemented</h2>
+
+  <h3>3.1 Encodings and classical ciphers</h3>
+  <p>Base16/32/64 (and variants), hexadecimal, and URL/escape forms are detected and decoded. Classical ciphers are attacked by English-language scoring: Caesar/ROT, Vigenère (with key recovery), Atbash, Affine, and single/multi-byte XOR. Supplied scripts implementing a classical cipher are recognised by both function name and arithmetic shape (e.g. <code>% 26</code> indexed by a repeating key ⇒ Vigenère).</p>
+
+  <h3>3.2 RSA weakness checks</h3>
+  <p>A cross-file stage groups RSA parameters (<code>n, e, c</code> and sometimes <code>p, q, d</code>) from any file — including PEM public keys — into parameter sets and runs bounded checks:</p>
+  <table>
+    <tr><th style="width:26%">Attack</th><th style="width:40%">Fires when</th><th>Mathematics</th></tr>
+    <tr><td>Small exponent, no padding</td><td><code>cᵉ</code> never wrapped the modulus</td><td>exact integer <code>e</code>-th root</td></tr>
+    <tr><td>Close primes (Fermat)</td><td>the two primes are near each other</td><td>Fermat factorisation</td></tr>
+    <tr><td>Shared prime</td><td>two moduli share a factor</td><td><code>gcd(n₁, n₂)</code></td></tr>
+    <tr><td>Common modulus</td><td>one message, one <code>n</code>, coprime <code>e₁, e₂</code></td><td>Bézout combination</td></tr>
+    <tr><td>Broadcast (Håstad)</td><td>same <code>m</code> to <code>e</code> recipients, exponent <code>e</code></td><td>CRT + integer <code>e</code>-th root</td></tr>
+    <tr><td>Small private exponent (Wiener)</td><td><code>d</code> small relative to <code>n</code></td><td>continued fractions</td></tr>
+    <tr><td>Complex prime (CM)</td><td>a prime of form <code>(D·s²+1)/4</code></td><td>Hilbert class polynomial</td></tr>
+    <tr><td>General factoring</td><td><code>n</code> has small / smooth / repeated factors</td><td>trial division, Pollard ρ &amp; p−1, perfect power</td></tr>
+  </table>
+  <p>The general-factoring layer runs only when no specific weakness applies, under a single time budget (<code>GENERAL_FACTOR_BUDGET = 20&nbsp;s</code>), so a genuinely strong modulus is left untouched rather than stalling the scan.</p>
+
+  <figure>
+    <svg viewBox="0 0 660 262" width="620" class="nd" role="img" aria-label="RSA attack selection flow">
+      <defs><marker id="a3" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#5b6478"/></marker></defs>
+      <rect x="250" y="8" width="160" height="30" rx="15" fill="#3730a3"/>
+      <text x="330" y="28" text-anchor="middle" fill="#fff" font-size="10">collect n, e, c (p, q, d)</text>
+      <line x1="330" y1="38" x2="330" y2="52" stroke="#5b6478" stroke-width="1.6" marker-end="url(#a3)"/>
+      <g font-size="8.4" text-anchor="middle">
+        <rect x="18"  y="54" width="118" height="40" rx="6" fill="#eef0fb" stroke="#3730a3"/><text x="77" y="72">small e</text><text x="77" y="84" fill="#5b6478">cube root</text>
+        <rect x="146" y="54" width="118" height="40" rx="6" fill="#eef0fb" stroke="#3730a3"/><text x="205" y="72">close primes</text><text x="205" y="84" fill="#5b6478">Fermat</text>
+        <rect x="274" y="54" width="118" height="40" rx="6" fill="#eef0fb" stroke="#3730a3"/><text x="333" y="72">shared / common</text><text x="333" y="84" fill="#5b6478">gcd · Bézout</text>
+        <rect x="402" y="54" width="118" height="40" rx="6" fill="#eef0fb" stroke="#3730a3"/><text x="461" y="72">broadcast</text><text x="461" y="84" fill="#5b6478">CRT + root</text>
+        <rect x="530" y="54" width="112" height="40" rx="6" fill="#eef0fb" stroke="#3730a3"/><text x="586" y="72">Wiener</text><text x="586" y="84" fill="#5b6478">cont. fractions</text>
+      </g>
+      <text x="330" y="112" text-anchor="middle" font-size="8.5" fill="#b45309">↓ if none fired</text>
+      <g font-size="8.4" text-anchor="middle">
+        <rect x="150" y="120" width="160" height="40" rx="6" fill="#f4fbfb" stroke="#0e7490"/><text x="230" y="138">complex prime (CM)</text><text x="230" y="150" fill="#5b6478">Hilbert class poly</text>
+        <rect x="350" y="120" width="160" height="40" rx="6" fill="#f4fbfb" stroke="#0e7490"/><text x="430" y="138">general factoring</text><text x="430" y="150" fill="#5b6478">ρ · p−1 · powers (20s)</text>
+      </g>
+      <line x1="330" y1="160" x2="330" y2="176" stroke="#5b6478" stroke-width="1.6" marker-end="url(#a3)"/>
+      <polygon points="330,178 430,208 330,238 230,208" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
+      <text x="330" y="205" text-anchor="middle" font-size="9">factor /</text>
+      <text x="330" y="217" text-anchor="middle" font-size="9">root found?</text>
+      <rect x="470" y="190" width="170" height="36" rx="6" fill="#eafaf2" stroke="#116149"/>
+      <text x="555" y="206" text-anchor="middle" font-size="9" fill="#116149">verify, then decrypt m</text>
+      <text x="555" y="219" text-anchor="middle" font-size="8" fill="#5b6478">p·q=n or re-encrypt c</text>
+      <rect x="20" y="190" width="170" height="36" rx="6" fill="#f6f6f8" stroke="#5b6478"/>
+      <text x="105" y="206" text-anchor="middle" font-size="9" fill="#5b6478">“no known weakness”</text>
+      <text x="105" y="219" text-anchor="middle" font-size="8" fill="#5b6478">not a security proof</text>
+      <line x1="430" y1="208" x2="470" y2="208" stroke="#116149" stroke-width="1.6" marker-end="url(#a3)"/><text x="450" y="202" font-size="8" fill="#116149">yes</text>
+      <line x1="230" y1="208" x2="190" y2="208" stroke="#5b6478" stroke-width="1.6" marker-end="url(#a3)"/><text x="206" y="202" font-size="8" fill="#5b6478">no</text>
+    </svg>
+    <figcaption>RSA solver: specific weaknesses are tried first; the CM and bounded-factoring layers run only as fallbacks. Every recovery is verified before it is reported.</figcaption>
+  </figure>
+
+  <h3>3.3 RSA signature forgery (PKCS#1 v1.5, e = 3)</h3>
+  <p>Against a naïve verifier that strips NUL bytes before checking the padded hash, a valid-looking signature can be <b>forged without the private key</b>: construct a perfect cube whose top bytes match the expected padded structure and take its integer cube root, lifting a cube root modulo <code>2ᵏ</code> by Hensel lifting. The vulnerable pattern is detected statically; with explicit authorisation the forged signature can be submitted to an interactive endpoint (opt-in; §6).</p>
+
+  <h3>3.4 Self-contained lattice reduction</h3>
+  <p>Because the tool cannot assume Sage or <code>fpylll</code>, it ships its own LLL (<code>ciphersleuth/lattice.py</code>): the classic algorithm with a floating Gram–Schmidt computed at high precision via <code>mpmath</code>, and <code>O(d)</code> incremental <code>μ</code>/<code>‖b*‖²</code> updates on each swap (Cohen, Alg. 2.6.3). Lattice vectors stay exact Python integers; only the orthogonalisation coefficients are floating point, at a precision tied to the entry size so every rounding decision is exact. On top sits a general Hidden Number Problem solver using a Boneh–Venkatesan lattice with a Kannan embedding.</p>
+
+  <h3>3.5 Static PKCS#1 v1.5 padding-oracle recovery (Bleichenbacher)</h3>
+  <p>The principal lattice attack (§4.3). Given a public key, a PKCS#1 v1.5 ciphertext <code>c</code>, and a set <code>R</code> of multipliers for which every <code>rᵉ·c mod n</code> pad-conforms, each <code>r</code> yields <code>r·m mod n ∈ [2B, 3B)</code>. The plaintext <code>m</code> is therefore a hidden number pinned down by <code>R</code>; one LLL reduction recovers it, and stripping the padding yields the message.</p>
+
+  <figure>
+    <svg viewBox="0 0 640 150" width="600" class="nd" role="img" aria-label="interval constraints narrowing to m">
+      <text x="20" y="18" font-size="9" fill="#5b6478">each multiplier r maps the band [2B,3B) back onto a thin set of candidates for m — their intersection is m</text>
+      <g stroke="#9aa3c7" stroke-width="1.5">
+        <line x1="30" y1="40" x2="610" y2="40"/><line x1="30" y1="66" x2="610" y2="66"/><line x1="30" y1="92" x2="610" y2="92"/>
+      </g>
+      <g font-size="8.5" fill="#5b6478"><text x="2" y="43">r₁</text><text x="2" y="69">r₂</text><text x="2" y="95">r₃</text></g>
+      <g fill="#3730a3" opacity="0.8">
+        <rect x="120" y="34" width="36" height="12"/><rect x="300" y="34" width="36" height="12"/><rect x="470" y="34" width="36" height="12"/>
+        <rect x="200" y="60" width="30" height="12"/><rect x="330" y="60" width="30" height="12"/><rect x="505" y="60" width="30" height="12"/>
+        <rect x="150" y="86" width="26" height="12"/><rect x="330" y="86" width="26" height="12"/><rect x="430" y="86" width="26" height="12"/>
+      </g>
+      <line x1="335" y1="28" x2="335" y2="104" stroke="#b45309" stroke-width="2" stroke-dasharray="3 3"/>
+      <circle cx="335" cy="118" r="4" fill="#116149"/>
+      <text x="345" y="122" font-size="9" fill="#116149" font-family="Menlo,monospace">m  ( = plaintext )</text>
+    </svg>
+    <figcaption>Conceptually the multipliers carve overlapping candidate bands; LLL finds their unique common point <code>m</code> directly.</figcaption>
+  </figure>
+</section>
+
+<!-- ===================== 4 ARCHITECTURE ===================== -->
+<section class="section">
+  <h2>4 · System architecture</h2>
+  <p class="lead">CipherSleuth is a breadth-first pipeline over a growing set of <b>artifacts</b> (files and the files derived from them). Per-artifact modules run first; cross-file <b>stages</b> then correlate findings and run the heavyweight solvers; a final extraction stage reads any recovered plaintext.</p>
+
+  <figure>
+    <svg viewBox="0 0 660 330" width="640" class="nd" role="img" aria-label="analysis pipeline">
+      <defs><marker id="p1" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 z" fill="#3730a3"/></marker>
+            <marker id="p2" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 z" fill="#b45309"/></marker></defs>
+      <rect x="200" y="10" width="260" height="34" rx="8" fill="#3730a3"/>
+      <text x="330" y="28" text-anchor="middle" fill="#fff" font-size="10">Ingest — copy read-only (0444) · hash · confine</text>
+      <text x="330" y="40" text-anchor="middle" fill="#cdd1f2" font-size="8">originals preserved; integrity re-checked at the end</text>
+      <line x1="330" y1="44" x2="330" y2="60" stroke="#3730a3" stroke-width="1.8" marker-end="url(#p1)"/>
+
+      <rect x="40" y="62" width="580" height="78" rx="8" fill="#eef0fb" stroke="#3730a3" stroke-width="1.4"/>
+      <text x="56" y="80" font-size="10" fill="#3730a3" font-weight="bold">Per-artifact modules (isolated worker process · resource-limited)</text>
+      <g font-size="8.4" text-anchor="middle" fill="#161b2e">
+        <rect x="56"  y="92" width="80" height="20" rx="4" fill="#fff" stroke="#9aa3c7"/><text x="96"  y="106">identify</text>
+        <rect x="142" y="92" width="80" height="20" rx="4" fill="#fff" stroke="#9aa3c7"/><text x="182" y="106">inventory</text>
+        <rect x="228" y="92" width="80" height="20" rx="4" fill="#fff" stroke="#9aa3c7"/><text x="268" y="106">strings</text>
+        <rect x="314" y="92" width="80" height="20" rx="4" fill="#fff" stroke="#9aa3c7"/><text x="354" y="106">encoding</text>
+        <rect x="400" y="92" width="80" height="20" rx="4" fill="#fff" stroke="#9aa3c7"/><text x="440" y="106">classical</text>
+        <rect x="486" y="92" width="60" height="20" rx="4" fill="#fff" stroke="#9aa3c7"/><text x="516" y="106">xor</text>
+        <rect x="552" y="92" width="62" height="20" rx="4" fill="#fff" stroke="#9aa3c7"/><text x="583" y="106">archive</text>
+        <rect x="228" y="116" width="110" height="20" rx="4" fill="#fff" stroke="#9aa3c7"/><text x="283" y="130">script-inspect (AST)</text>
+        <rect x="344" y="116" width="80" height="20" rx="4" fill="#fff" stroke="#9aa3c7"/><text x="384" y="130">decrypt</text>
+      </g>
+      <path d="M40 101 C 10 101, 10 180, 100 180 L 300 180" fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#p2)"/>
+      <text x="150" y="174" font-size="8" fill="#b45309">derived artifacts re-queued (bounded: depth ≤ 6, ≤ 1000 files)</text>
+      <line x1="330" y1="140" x2="330" y2="196" stroke="#3730a3" stroke-width="1.8" marker-end="url(#p1)"/>
+
+      <rect x="40" y="198" width="580" height="60" rx="8" fill="#f4fbfb" stroke="#0e7490" stroke-width="1.4"/>
+      <text x="56" y="216" font-size="10" fill="#0e7490" font-weight="bold">Cross-file stages (run inline, under the global budget)</text>
+      <g font-size="8.6" text-anchor="middle">
+        <rect x="56"  y="224" width="90"  height="24" rx="12" fill="#fff" stroke="#0e7490"/><text x="101" y="240">correlate</text>
+        <rect x="156" y="224" width="96"  height="24" rx="12" fill="#fff" stroke="#0e7490"/><text x="204" y="240">rsa_solver</text>
+        <rect x="262" y="224" width="110" height="24" rx="12" fill="#fff" stroke="#0e7490"/><text x="317" y="240">forge_solver</text>
+        <rect x="382" y="224" width="120" height="24" rx="12" fill="#fff" stroke="#0e7490"/><text x="442" y="240">pkcs1_solver</text>
+        <rect x="512" y="224" width="100" height="24" rx="12" fill="#eafaf2" stroke="#116149"/><text x="562" y="240" fill="#116149">extract</text>
+      </g>
+      <g stroke="#0e7490" stroke-width="1.4">
+        <line x1="146" y1="236" x2="156" y2="236"/><line x1="252" y1="236" x2="262" y2="236"/>
+        <line x1="372" y1="236" x2="382" y2="236"/><line x1="502" y1="236" x2="512" y2="236"/>
+      </g>
+      <line x1="330" y1="258" x2="330" y2="276" stroke="#3730a3" stroke-width="1.8" marker-end="url(#p1)"/>
+      <rect x="180" y="278" width="300" height="34" rx="8" fill="#161b2e"/>
+      <text x="330" y="296" text-anchor="middle" fill="#fff" font-size="10">Report (JSON · Markdown · HTML) + local web UI</text>
+      <text x="330" y="308" text-anchor="middle" fill="#aab" font-size="8">findings · evidence chains · recovered plaintext · two write-ups on a solve</text>
+    </svg>
+    <figcaption>The analysis pipeline. Per-artifact modules run in isolated, resource-limited workers and feed derived artifacts back into the queue; cross-file stages then correlate and solve.</figcaption>
+  </figure>
+
+  <h3>4.1 Components</h3>
+  <table>
+    <tr><th style="width:22%">Component</th><th>Role</th></tr>
+    <tr><td>Store (<code>store.py</code>)</td><td>SQLite database of investigations, artifacts, jobs, findings, facts, links and recovered-plaintext candidates — the single source of truth.</td></tr>
+    <tr><td>Workspace (<code>workspace.py</code>)</td><td>Per-investigation directory; originals copied in read-only and re-hashed; path confinement enforced here.</td></tr>
+    <tr><td>Per-artifact modules</td><td>Uniform <code>accepts()</code>/<code>run()</code> contract returning a structured <code>Result</code> (findings, derived artifacts, facts, errors); each declares its <code>Limits</code>.</td></tr>
+    <tr><td>Cross-file stages</td><td><code>correlate</code>, <code>rsa_solver</code>, <code>forge_solver</code>, <code>pkcs1_solver</code>, and a final extraction stage.</td></tr>
+    <tr><td>Solver libraries</td><td><code>numtheory.py</code>, <code>cm.py</code>, <code>lattice.py</code>, <code>pkcs1.py</code>, <code>forge.py</code>.</td></tr>
+    <tr><td>Orchestrator</td><td>Plans jobs, manages the bounded derived queue, runs assisted rounds, enforces the global time budget.</td></tr>
+    <tr><td>Worker (<code>worker.py</code>)</td><td>Runs each module job in an isolated subprocess under resource limits.</td></tr>
+    <tr><td>Reporting / web (<code>report.py</code>, <code>web/</code>)</td><td>FastAPI app bound to loopback serving results and evidence chains.</td></tr>
+    <tr><td>Write-ups (<code>writeups.py</code>)</td><td>On a recovery, renders two audience-specific HTML documents (see §4.4).</td></tr>
+  </table>
+
+  <h3>4.2 The artifact tree and evidence chains</h3>
+  <p>Every analysis produces artifacts linked to their parents with a recorded transformation and evidence, forming a tree rooted at the original files. Any recovered value is therefore traceable back through each decode/decrypt step. Results are labelled honestly — <code>decoded</code>, <code>candidate&nbsp;plaintext</code>, <code>decrypted</code> — and a recovered string matching a configured target pattern is reported as a candidate that becomes verified only when its SHA-256 matches a hash the user supplies.</p>
+
+  <figure>
+    <svg viewBox="0 0 640 118" width="560" class="nd" role="img" aria-label="evidence chain example">
+      <defs><marker id="e1" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#5b6478"/></marker></defs>
+      <g font-size="8.5" text-anchor="middle">
+        <rect x="10"  y="44" width="90" height="30" rx="5" fill="#eef0fb" stroke="#3730a3"/><text x="55" y="59">output.txt</text><text x="55" y="70" fill="#5b6478">original</text>
+        <rect x="140" y="44" width="90" height="30" rx="5" fill="#fff" stroke="#9aa3c7"/><text x="185" y="59">base64</text><text x="185" y="70" fill="#5b6478">decoded</text>
+        <rect x="270" y="44" width="90" height="30" rx="5" fill="#fff" stroke="#9aa3c7"/><text x="315" y="59">archive</text><text x="315" y="70" fill="#5b6478">extracted</text>
+        <rect x="400" y="44" width="90" height="30" rx="5" fill="#f4fbfb" stroke="#0e7490"/><text x="445" y="59">vigenère</text><text x="445" y="70" fill="#5b6478">decrypted</text>
+        <rect x="530" y="44" width="100" height="30" rx="5" fill="#eafaf2" stroke="#116149"/><text x="580" y="59" fill="#116149">plaintext</text><text x="580" y="70" fill="#5b6478">recovered</text>
+      </g>
+      <g stroke="#5b6478" stroke-width="1.4">
+        <line x1="100" y1="59" x2="140" y2="59" marker-end="url(#e1)"/>
+        <line x1="230" y1="59" x2="270" y2="59" marker-end="url(#e1)"/>
+        <line x1="360" y1="59" x2="400" y2="59" marker-end="url(#e1)"/>
+        <line x1="490" y1="59" x2="530" y2="59" marker-end="url(#e1)"/>
+      </g>
+      <text x="320" y="20" text-anchor="middle" font-size="9" fill="#5b6478">every arrow records its transformation + evidence — the plaintext traces back to the original file</text>
+    </svg>
+    <figcaption>An example evidence chain (the demonstration Vigenère bundle): each step is linked and justified.</figcaption>
+  </figure>
+
+  <h3>4.3 Data flow of the PKCS#1 v1.5 oracle attack</h3>
+  <ol>
+    <li><code>pkcs1_solver</code> scans text artifacts for (a) a PEM public key → <code>(n, e)</code>, (b) a hex ciphertext, (c) a list of integers all reduced non-trivially below <code>n</code> and numbering ≥ <code>required_multipliers(n)</code> → the set <code>R</code>.</li>
+    <li>If the three line up (a strong structural signature), it calls <code>pkcs1.solve(n, R)</code>, which builds the Boneh–Venkatesan / Kannan lattice and reduces it with the bundled LLL.</li>
+    <li>The recovered integer is unpadded (<code>00 02 ‖ PS ‖ 00 ‖ M</code>) to yield <code>M</code>, written out as a derived artifact.</li>
+    <li>The extraction stage scans that artifact and reads the recovered plaintext, recording the finding and its evidence.</li>
+  </ol>
+  <p>The stage refuses multiplier sets whose dimension would exceed <code>MAX_LLL_DIM = 160</code>, and degrades gracefully (reporting, not crashing) if <code>mpmath</code> is unavailable.</p>
+
+  <h3>4.4 Dual-audience write-ups</h3>
+  <p>A recovered result is only useful if its reader can understand it. Whenever an investigation recovers plaintext, <code>writeups.py</code> renders the same evidence into <b>two</b> self-contained HTML documents from the single report structure.</p>
+
+  <figure>
+    <svg viewBox="0 0 640 170" width="560" class="nd" role="img" aria-label="one report forks into two audience-specific write-ups">
+      <defs><marker id="w1" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#5b6478"/></marker></defs>
+      <rect x="250" y="66" width="140" height="38" rx="8" fill="#161b2e"/>
+      <text x="320" y="82" text-anchor="middle" fill="#fff" font-size="10">report structure</text>
+      <text x="320" y="95" text-anchor="middle" fill="#aab" font-size="8">findings · chain · value</text>
+      <path d="M250 85 C 170 85, 150 34, 90 34" fill="none" stroke="#0e7490" stroke-width="1.5" marker-end="url(#w1)"/>
+      <path d="M250 85 C 170 85, 150 136, 90 136" fill="none" stroke="#116149" stroke-width="1.5" marker-end="url(#w1)"/>
+      <rect x="20" y="14" width="210" height="40" rx="8" fill="#f4fbfb" stroke="#0e7490" stroke-width="1.4"/>
+      <text x="36" y="31" font-size="9.5" fill="#0e7490" font-weight="bold">walkthrough.html — beginner</text>
+      <text x="36" y="45" font-size="8" fill="#5b6478">story · analogy · glossary</text>
+      <rect x="20" y="116" width="210" height="40" rx="8" fill="#eafaf2" stroke="#116149" stroke-width="1.4"/>
+      <text x="36" y="133" font-size="9.5" fill="#116149" font-weight="bold">technical.html — practitioner</text>
+      <text x="36" y="147" font-size="8" fill="#5b6478">attack · parameters · replication</text>
+      <g font-size="8" fill="#5b6478">
+        <text x="410" y="74">keyed by finding <tspan font-family="monospace">rule</tspan> →</text>
+        <text x="410" y="88">per-attack explanation</text>
+        <text x="410" y="102">+ references (fallback aware)</text>
+      </g>
+    </svg>
+    <figcaption>One report structure, rendered for two readers: a plain-language walkthrough and a technical replication report.</figcaption>
+  </figure>
+
+  <ul>
+    <li><b>Walkthrough</b> — a plain-language account for a reader with little background in cryptography. It tells the discovery as a story (what was handed in → the clue spotted → the technique → the recovered text), explains the technique by analogy, shows the recovered value, and closes with a short glossary containing only the terms that actually came up.</li>
+    <li><b>Technical report</b> — a practitioner's document: an executive summary, an attack-chain diagram, and, per recovery step, what was detected, why it works, the parameters taken from the finding, the evidence, and a numbered replication procedure. It ends with the provenance chain, an exact reproduction command, the full findings and artifact tables, and the relevant academic references.</li>
+  </ul>
+  <p>Both are generated by keying each finding's <code>rule</code> into a knowledge base of explanations and references; a rule with no entry falls back to the finding's own description, so a write-up is still produced for attacks added later. Both embed their visuals as inline SVG and carry the same restrictive Content-Security-Policy as the main report — no scripts, no network — so they open safely in any browser. They are written automatically into the workspace's <code>reports/</code> folder on every solve; the command line also drops them beside the user (<code>--out-dir</code>), and the web UI offers each as a one-click export.</p>
+</section>
+
+<!-- ===================== 5 IMPLEMENTATION ===================== -->
+<section class="section">
+  <h2>5 · Implementation details</h2>
+  <ul>
+    <li><b>Language / dependencies.</b> Python ≥ 3.9. Core: <code>fastapi</code>, <code>uvicorn</code>. Crypto extra: <code>pycryptodome</code>, <code>mpmath</code>. Dev: <code>pytest</code>, <code>httpx</code>.</li>
+    <li><b>Isolation of untrusted code.</b> Supplied scripts are <b>never executed</b> (<code>run_scripts</code> is hard-wired <code>False</code>). They are analysed statically with Python’s <code>ast</code>: constructions, hard-coded keys, weak PRNG seeding, LCG state updates and integer/list parameters are recognised by walking the parse tree.</li>
+    <li><b>Worker resource limits.</b> Each job runs in a separate process. On Linux it sets <code>RLIMIT_CPU</code> (20&nbsp;s), <code>RLIMIT_AS</code> (512&nbsp;MB), <code>RLIMIT_FSIZE</code> (1&nbsp;MB), <code>RLIMIT_NPROC</code> (64). On every platform a 20&nbsp;s wall-clock timeout kills a hung job. The heavyweight solvers run inline under the global budget because they legitimately need longer.</li>
+    <li><b>Bounds.</b> Input ≤ 5000 files / 200&nbsp;MB. Archives ≤ 200 members, ≤ 50&nbsp;MB expanded, depth ≤ 3, ratio ≤ 200 (zip-bomb guard). Derived: depth ≤ 6, ≤ 1000 artifacts, ≤ 100&nbsp;MB. Source parse ≤ 1&nbsp;MB. Whole run ≤ 600&nbsp;s.</li>
+    <li><b>Lattice implementation.</b> <code>lll_reduce(basis, delta=0.99)</code> on integer vectors; precision defaults to <code>2·maxbits + 256</code> bits. Validated against synthetic HNP instances from 64-bit up to the full 1024-bit / dimension-80 size. <code>solve_hidden_number(n, multipliers, lo, hi)</code> builds the embedding, reduces, and returns the unique consistent <code>x</code> (or <code>None</code>).</li>
+    <li><b>Deterministic samples.</b> All sample bundles come from seeded PRNGs, so tests are reproducible.</li>
+    <li><b>Interfaces.</b> A command-line interface (<code>cli.py</code>) takes a path plus options: a configurable target-match pattern, an optional known-answer SHA-256 for verification, an output directory and an opt-out switch for the write-ups, and, for the opt-in interactive solver, a network-enable switch and a named endpoint. A FastAPI web UI presents investigations, findings and evidence chains, and exports any report format — including the two write-ups — in one click.</li>
+    <li><b>Dual-audience write-ups (<code>writeups.py</code>).</b> A dependency-free renderer (standard-library <code>html</code> only) producing the beginner walkthrough and technical report of §4.4. Diagrams are parametric inline SVG (pipeline, provenance chain, PKCS#1 interval); per-attack explanations and references live in a <code>rule</code>-keyed knowledge base with a generic fallback.</li>
+  </ul>
+</section>
+
+<!-- ===================== 6 SECURITY ===================== -->
+<section class="section">
+  <h2>6 · Security considerations</h2>
+  <p class="lead">CipherSleuth processes untrusted, often deliberately hostile input, so safety is a first-class requirement. Containment is layered — defence in depth.</p>
+
+  <figure>
+    <svg viewBox="0 0 520 250" width="430" class="nd" role="img" aria-label="defence in depth layers">
+      <g text-anchor="middle" font-size="9.2">
+        <rect x="10"  y="10"  width="500" height="230" rx="10" fill="#fdf1ea" stroke="#b45309" stroke-width="1.4"/>
+        <text x="260" y="26" fill="#b45309" font-weight="bold">Untrusted input · never executed</text>
+        <rect x="42"  y="34"  width="436" height="196" rx="9" fill="#eef0fb" stroke="#3730a3" stroke-width="1.3"/>
+        <text x="260" y="50" fill="#3730a3">Path confinement — all I/O inside the workspace</text>
+        <rect x="74"  y="58"  width="372" height="164" rx="8" fill="#eef7f9" stroke="#0e7490" stroke-width="1.3"/>
+        <text x="260" y="74" fill="#0e7490">Read-only originals (0444) · integrity re-hashed</text>
+        <rect x="106" y="82"  width="308" height="132" rx="7" fill="#f4fbf7" stroke="#116149" stroke-width="1.3"/>
+        <text x="260" y="98" fill="#116149">Per-job CPU / memory / output / wall-clock limits</text>
+        <rect x="138" y="106" width="244" height="100" rx="6" fill="#f6f6fb" stroke="#5b6478" stroke-width="1.3"/>
+        <text x="260" y="122" fill="#5b6478">Global budgets: depth · count · bytes · time</text>
+        <rect x="170" y="130" width="180" height="70" rx="6" fill="#fff" stroke="#161b2e" stroke-width="1.4"/>
+        <text x="260" y="150" fill="#161b2e" font-weight="bold">Bounded, verified</text>
+        <text x="260" y="166" fill="#161b2e" font-weight="bold">cryptanalysis</text>
+        <text x="260" y="186" fill="#5b6478" font-size="8">loopback-only UI · session token · CSP</text>
+      </g>
+    </svg>
+    <figcaption>Defence in depth: each layer contains the one inside it, from untrusted input down to a verified result and a local-only interface.</figcaption>
+  </figure>
+
+  <ul>
+    <li><b>No execution of supplied code</b> — the single most important property. Scripts are read and parsed, never run.</li>
+    <li><b>Path confinement.</b> Reads/writes go through the workspace, which rejects escaping paths, symlinks to outside targets, and hostile archive member names.</li>
+    <li><b>Integrity of originals.</b> Copied in at mode <code>0444</code> and re-hashed; the report asserts <code>originals_unchanged</code>.</li>
+    <li><b>Archive safety.</b> Extraction bounded by member count, expanded size, nesting depth and compression ratio — defeating zip bombs and traversal entries.</li>
+    <li><b>Resource containment.</b> Per-job and global limits stop a pathological input from exhausting the machine.</li>
+    <li><b>Bounded, verified cryptanalysis.</b> Every recovery is checked (<code>p·q = n</code>, re-encryption reproduces <code>c</code>, or every multiplier is consistent) before being reported — no false recoveries.</li>
+    <li><b>Local-only interface.</b> The web server binds to <code>127.0.0.1</code>, uses a per-session token (<code>secrets.token_urlsafe(24)</code>, <code>compare_digest</code>), validates <code>Host</code>/<code>Origin</code> against loopback, sets a restrictive CSP.</li>
+    <li><b>Network egress is opt-in.</b> Only the interactive submission path reaches the outside world, and only when explicitly authorised with a named endpoint.</li>
+    <li><b>Honest reporting.</b> “No known weakness found” is stated as <b>not</b> a security proof; candidates are distinguished from verified results.</li>
+  </ul>
+</section>
+
+<!-- ===================== 7 TESTING ===================== -->
+<section class="section">
+  <h2>7 · Testing and results</h2>
+
+  <h3>7.1 Test strategy</h3>
+  <p>The project uses <code>pytest</code> across three tiers:</p>
+  <ul>
+    <li><b>Unit</b> (<code>tests/unit/</code>): number theory, classical transforms, script-inspection rules, CM factoring, signature forgery, the lattice/HNP/PKCS#1 primitives, and the write-up renderer (self-containment, replication content, generic fallback).</li>
+    <li><b>Integration</b> (<code>tests/integration/</code>): the full pipeline end-to-end over sample bundles and the web API, including the automatic generation of both write-ups on a solve.</li>
+    <li><b>Safety</b> (<code>tests/safety/</code>): path escapes, hostile filenames, zip-bomb/ratio limits, and the originals-unchanged guarantee.</li>
+  </ul>
+  <div class="callout"><b>Current status: 112 tests passing.</b></div>
+
+  <h3>7.2 Validated capabilities</h3>
+  <p>Each attack is validated against a deterministic, reproducibly generated instance; recovery is asserted end-to-end through the pipeline, and a correctly generated key is asserted <b>not</b> to be recovered.</p>
+  <table>
+    <tr><th style="width:34%">Capability</th><th style="width:34%">Validation instance</th><th>Outcome</th></tr>
+    <tr><td>RSA weakness suite — small-<code>e</code>, Fermat, shared / common modulus, Håstad broadcast, Wiener</td><td>one deterministic bundle per weakness, plus a soundly generated key</td><td>plaintext recovered for each weakness; the sound key correctly not recovered</td></tr>
+    <tr><td>Complex-prime (CM) factoring</td><td>prime of the form <code>(D·s² + 1)/4</code></td><td>modulus factored; plaintext recovered</td></tr>
+    <tr><td>General bounded factoring</td><td>multi-prime / smooth modulus with no single-key weakness</td><td>modulus factored; plaintext recovered</td></tr>
+    <tr><td>Signature forgery (<code>e = 3</code>)</td><td>NUL-stripping verifier</td><td>a valid signature forged without the private key</td></tr>
+    <tr><td>PKCS#1 v1.5 padding oracle (LLL + HNP)</td><td>256-bit and 1024-bit instances</td><td>plaintext recovered end-to-end by lattice reduction</td></tr>
+  </table>
+  <p>The 1024-bit padding-oracle instance is recovered end-to-end by the pipeline from only its three inputs (public key, ciphertext output, and source), in ≈ 240&nbsp;s, reported as a <code>pkcs1_bleichenbacher</code> finding — demonstrating the Hidden Number Problem lattice attack on a full-size modulus.</p>
+
+  <h3>7.3 Performance notes</h3>
+  <p>The bundled LLL is pure Python; the 1024-bit / dimension-80 reduction takes roughly four minutes, while the 256-bit instance takes about a second. Reduction time grows steeply with dimension and entry size — motivating the <code>MAX_LLL_DIM</code> guard and the future work in §9.</p>
+</section>
+
+<!-- ===================== 8 LIMITS ===================== -->
+<section class="section">
+  <h2>8 · Limitations and future improvements</h2>
+
+  <h3>8.1 Limitations</h3>
+  <ul>
+    <li><b>Implemented attacks only.</b> CipherSleuth executes the attacks it has been given; it does not recognise genuinely novel constructions or synthesise new attacks. An input it cannot solve signals that a new, generalisable module is needed.</li>
+    <li><b>Pure-Python lattice reduction is slow.</b> Large instances (≥ 1024-bit, dimension ≥ 80) take minutes; there is no BKZ and no native backend.</li>
+    <li><b>Platform-dependent containment.</b> The <code>setrlimit</code> caps are Linux-only; elsewhere isolation relies on the wall-clock timeout and process boundary.</li>
+    <li><b>No general factoring.</b> Factoring is limited to bounded methods; strong moduli are intentionally left unsolved.</li>
+    <li><b>Coverage gaps.</b> No Diffie–Hellman checks, no elliptic-curve/ECDSA attacks, no substitution-cipher solver, no Coppersmith small-roots attacks yet.</li>
+  </ul>
+
+  <h3>8.2 Future improvements</h3>
+  <ul>
+    <li><b>Faster lattice reduction:</b> an optional <code>fpylll</code>/<code>flatter</code> backend when available, or a tuned integer-LLL / BKZ, bringing 1024-bit instances to seconds.</li>
+    <li><b>More lattice attacks reusing the toolkit:</b> ECDSA/DSA nonce recovery (another direct HNP application) and Coppersmith-style RSA attacks (stereotyped message, partial key). The LLL/HNP infrastructure now exists; only the per-attack framing is outstanding.</li>
+    <li><b>Diffie–Hellman and elliptic-curve coverage:</b> small-subgroup and weak-parameter checks; reused/exposed-nonce ECDSA recovery.</li>
+    <li><b>Substitution-cipher solver</b> and a richer classical battery.</li>
+    <li><b>Hardened cross-platform sandboxing</b> (seccomp/landlock on Linux; container isolation elsewhere).</li>
+  </ul>
+</section>
+
+<!-- ===================== 9 REFERENCES ===================== -->
+<section class="section">
+  <h2>9 · References to academic papers</h2>
+  <ol style="font-size:9.4pt; line-height:1.4">
+    <li>A. K. Lenstra, H. W. Lenstra, L. Lovász. “Factoring polynomials with rational coefficients.” Mathematische Annalen 261(4):515–534, 1982. (LLL.)</li>
+    <li>D. Bleichenbacher. “Chosen ciphertext attacks against protocols based on the RSA encryption standard PKCS #1.” CRYPTO ’98, LNCS 1462, 1–12, 1998.</li>
+    <li>D. Boneh, R. Venkatesan. “Hardness of computing the most significant bits of secret keys in Diffie–Hellman and related schemes.” CRYPTO ’96, LNCS 1109, 129–142, 1996. (Hidden Number Problem.)</li>
+    <li>R. Kannan. “Minkowski’s convex body theorem and integer programming.” Mathematics of Operations Research 12(3):415–440, 1987. (CVP via embedding.)</li>
+    <li>P. Q. Nguyen, I. E. Shparlinski. “The insecurity of the Digital Signature Algorithm with partially known nonces.” Journal of Cryptology 15(3):151–176, 2002. (HNP applied to nonces.)</li>
+    <li>M. J. Wiener. “Cryptanalysis of short RSA secret exponents.” IEEE Transactions on Information Theory 36(3):553–558, 1990.</li>
+    <li>J. Håstad. “Solving simultaneous modular equations of low degree.” SIAM Journal on Computing 17(2):336–341, 1988. (Broadcast attack.)</li>
+    <li>D. Coppersmith. “Small solutions to polynomial equations, and low exponent RSA vulnerabilities.” Journal of Cryptology 10(4):233–260, 1997.</li>
+    <li>J. M. Pollard. “A Monte Carlo method for factorization.” BIT 15(3):331–334, 1975. (ρ.) — and R. P. Brent, “An improved Monte Carlo factorization algorithm”, BIT 20(2):176–184, 1980.</li>
+    <li>J. M. Pollard. “Theorems on factorization and primality testing.” Proc. Cambridge Phil. Soc. 76(3):521–528, 1974. (p−1 method.)</li>
+    <li>M. O. Rabin. “Probabilistic algorithm for testing primality.” Journal of Number Theory 12(1):128–138, 1980. (With G. L. Miller, 1976.)</li>
+    <li>H. Cohen. “A Course in Computational Algebraic Number Theory.” GTM 138, Springer, 1993. (LLL Alg. 2.6.3; Hilbert class polynomials; reduced forms.)</li>
+    <li>A. O. L. Atkin, F. Morain. “Elliptic curves and primality proving.” Mathematics of Computation 61(203):29–68, 1993. (CM background.)</li>
+    <li>RSA Laboratories. “PKCS #1: RSA Cryptography Specifications” — v1.5 (RFC 2313, 1998) and v2.2 (RFC 8017, 2016).</li>
+    <li>IACR ePrint 2023/032, https://eprint.iacr.org/2023/032 — relevant to the padding-oracle / Hidden Number Problem analysis used here; listed for provenance (full citation to be completed once reviewed).</li>
+  </ol>
+  <p style="margin-top:18px; color:var(--mut); font-size:8.6pt">End of report r3. This document is revised as CipherSleuth develops; see the revision history on page 2.</p>
+</section>
+
+</body>
+</html>

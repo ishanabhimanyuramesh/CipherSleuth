@@ -1,0 +1,12 @@
+.venv/
+.ciphersleuth/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+
+# External challenge material / loose non-project files (not published)
+/chall.py.py
+/output.txt.txt
+/Sample Document.pdf
+/CipherSleuth UI mockups.pdf
