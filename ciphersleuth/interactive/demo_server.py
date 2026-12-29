@@ -91,10 +91,59 @@ class ForgerySession:
         return {"error": "unknown option"}
 
 
+class PaddingOracleServer:
+    """CBC-encrypts a secret under a random key and leaks PKCS#7 padding validity
+    for attacker-supplied ciphertext — the classic padding oracle. Stateless, so
+    one instance serves every session/connection."""
+
+    def __init__(self, flag: str = "flag{padding_oracle_leaks_one_bit_at_a_time}",
+                 seed: Optional[int] = None):
+        from Crypto.Cipher import AES
+        from Crypto.Util.Padding import pad
+        rng = random.Random(seed)
+        self._AES = AES
+        self.block_size = 16
+        self.key = bytes(rng.getrandbits(8) for _ in range(16))
+        iv = bytes(rng.getrandbits(8) for _ in range(16))
+        body = AES.new(self.key, AES.MODE_CBC, iv).encrypt(pad(flag.encode(), 16))
+        self.ciphertext = iv + body
+
+    def handle(self, request: Dict) -> Dict:
+        option = request.get("option")
+        if option == "ciphertext":
+            return {"ciphertext": self.ciphertext.hex()}
+        if option == "decrypt":
+            from Crypto.Util.Padding import unpad
+            try:
+                data = bytes.fromhex(str(request["ciphertext"]))
+                iv, body = data[:16], data[16:]
+                if not body or len(body) % 16:
+                    return {"valid": False}
+                pt = self._AES.new(self.key, self._AES.MODE_CBC, iv).decrypt(body)
+                unpad(pt, 16)
+                return {"valid": True}
+            except (ValueError, KeyError):
+                return {"valid": False}
+        return {"error": "unknown option"}
+
+    def new_session(self) -> "PaddingOracleServer":
+        return self
+
+
 def serve(host: str, port: int, flag: str = "flag{demo}", bit_length: int = 1024,
           seed: Optional[int] = None, ready=None) -> None:
-    """Run the reference service on a TCP socket (newline-delimited JSON)."""
+    """Run the reference forgery service on a TCP socket (newline-delimited JSON)."""
     server = ForgeryServer(flag=flag, bit_length=bit_length, seed=seed)
+    _serve_sessions(host, port, server, ready)
+
+
+def serve_padding(host: str, port: int, flag: str = "flag{demo}",
+                  seed: Optional[int] = None, ready=None) -> None:
+    """Run the reference padding-oracle service on a TCP socket."""
+    _serve_sessions(host, port, PaddingOracleServer(flag=flag, seed=seed), ready)
+
+
+def _serve_sessions(host, port, server, ready) -> None:
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind((host, port))

@@ -70,6 +70,14 @@
       "files": [
         "server.py"
       ]
+    },
+    {
+      "id": "interactive/padding-oracle",
+      "title": "CBC padding oracle (interactive)",
+      "tag": "Diagnosis \u00b7 fast",
+      "files": [
+        "server.py"
+      ]
     }
   ]
 }

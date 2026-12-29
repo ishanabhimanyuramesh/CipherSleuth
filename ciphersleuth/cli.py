@@ -99,34 +99,32 @@ def cmd_exploit(args) -> int:
 
     Only connects to a target you name explicitly and confirm you may attack
     (CTF practice servers, your own labs). It never scans or discovers hosts."""
+    import queue
     import random
-    from .interactive.forgery import forge_signature_flag
+    import threading
+    from .interactive import demo_server
     from .interactive.transport import TcpJsonLineTransport
 
-    if args.playbook != "chosen-modulus-forgery":
-        print(f"error: unknown playbook {args.playbook!r}", file=sys.stderr)
-        return 2
     if not args.demo and not args.target:
         print("error: give --target HOST:PORT (with --allow-network) or --demo", file=sys.stderr)
         return 2
-    rng = random.Random(args.seed) if args.seed is not None else random.Random()
 
     if args.demo:
-        import queue
-        import threading
-        from .interactive import demo_server
-        flag = "flag{chosen_modulus_forgery_demo}"
+        flag = f"flag{{{args.playbook.replace('-', '_')}_demo}}"
         pq: "queue.Queue[int]" = queue.Queue()
-        th = threading.Thread(target=demo_server.serve,
-                              kwargs=dict(host="127.0.0.1", port=0, flag=flag,
-                                          bit_length=args.bits, seed=args.seed, ready=pq.put),
-                              daemon=True)
-        th.start()
+        if args.playbook == "chosen-modulus-forgery":
+            target = demo_server.serve
+            kw = dict(host="127.0.0.1", port=0, flag=flag, bit_length=args.bits, seed=args.seed, ready=pq.put)
+            detail = f"{args.bits}-bit key"
+        else:
+            target = demo_server.serve_padding
+            kw = dict(host="127.0.0.1", port=0, flag=flag, seed=args.seed, ready=pq.put)
+            detail = "AES-CBC with a random key"
+        threading.Thread(target=target, kwargs=kw, daemon=True).start()
         port = pq.get(timeout=10)
-        print(f"[demo] reference challenge running on 127.0.0.1:{port} "
-              f"({args.bits}-bit key); the flag lives only in that process.")
-        target_desc = f"127.0.0.1:{port}"
-        open_session = lambda: TcpJsonLineTransport("127.0.0.1", port)
+        host = "127.0.0.1"
+        print(f"[demo] reference challenge running on {host}:{port} ({detail}); "
+              "the flag lives only in that process.")
     else:
         if not args.allow_network:
             print("error: --target needs --allow-network. Only attack services you are authorized to "
@@ -138,19 +136,35 @@ def cmd_exploit(args) -> int:
             return 2
         port = int(port_s)
         print(f"[exploit] connecting to {host}:{port} — you have confirmed you are authorized to test it.")
-        target_desc = f"{host}:{port}"
-        open_session = lambda: TcpJsonLineTransport(host, port)
 
-    res = forge_signature_flag(open_session, bit_length=args.bits, rng=rng, log=lambda m: print("  " + m))
-    print()
-    if res is None:
-        print(f"No flag recovered from {target_desc}. The protocol may differ from the default; "
-              "see ciphersleuth.interactive.forgery.ForgeryProtocol to adapt it.")
+    target_desc = f"{host}:{port}"
+    connect = lambda: TcpJsonLineTransport(host, port)
+    log = lambda m: print("  " + m)
+
+    if args.playbook == "chosen-modulus-forgery":
+        from .interactive.forgery import forge_signature_flag
+        rng = random.Random(args.seed) if args.seed is not None else random.Random()
+        res = forge_signature_flag(connect, bit_length=args.bits, rng=rng, log=log)
+        print()
+        if res is None:
+            print(f"No flag recovered from {target_desc}. The protocol may differ from the default; "
+                  "see ciphersleuth.interactive.forgery.ForgeryProtocol to adapt it.")
+            return 1
+        print(f"Flag: {res.flag}")
+        print(f"  forged over {target_desc}: {res.modulus.bit_length()}-bit composite modulus, "
+              f"{res.attempts} message attempt(s)")
+        return 0
+
+    # padding-oracle
+    from .interactive.padding_oracle import PaddingOracleError, padding_oracle_decrypt, strip_pkcs7
+    try:
+        plaintext = padding_oracle_decrypt(connect(), log=log)
+    except PaddingOracleError as e:
+        print(f"\nPadding-oracle attack failed against {target_desc}: {e}")
         return 1
-    print(f"Flag: {res.flag}")
-    print(f"  forged over {target_desc}: {res.modulus.bit_length()}-bit composite modulus, "
-          f"{res.attempts} message attempt(s), {res.sessions} session(s)")
-    print(f"  signed message: {res.message!r}")
+    print()
+    shown = plaintext.decode("utf-8", "replace")
+    print(f"Recovered plaintext: {shown}")
     return 0
 
 
@@ -182,7 +196,8 @@ def main(argv=None) -> int:
     v.set_defaults(func=cmd_serve)
     x = sub.add_parser("exploit", help="run an interactive attack playbook against a challenge service")
     x.add_argument("--playbook", default="chosen-modulus-forgery",
-                   choices=["chosen-modulus-forgery"], help="which interactive attack to run")
+                   choices=["chosen-modulus-forgery", "padding-oracle"],
+                   help="which interactive attack to run")
     x.add_argument("--target", metavar="HOST:PORT", help="challenge service you are authorized to attack")
     x.add_argument("--allow-network", action="store_true", help="required to connect to a --target")
     x.add_argument("--demo", action="store_true",

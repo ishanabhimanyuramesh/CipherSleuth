@@ -148,6 +148,36 @@ def test_checksum_is_not_a_hash_oracle(tmp_path):
     assert "hash_equality_oracle" not in found
 
 
+def test_padding_oracle_recognised(tmp_path):
+    found, _ = rules(tmp_path, """
+        from Crypto.Cipher import AES
+        from Crypto.Util.Padding import unpad
+        def handle(request):
+            data = bytes.fromhex(request['ciphertext'])
+            try:
+                pt = AES.new(KEY, AES.MODE_CBC, data[:16]).decrypt(data[16:])
+                unpad(pt, 16)
+                return {'valid': True}
+            except ValueError:
+                return {'valid': False}
+        while True:
+            handle(input())
+    """)
+    assert "padding_oracle" in found
+    assert "interactive_challenge" in found
+
+
+def test_padding_oracle_needs_interactive(tmp_path):
+    # Offline CBC decrypt with unpad is not an oracle (validity is not observable).
+    found, _ = rules(tmp_path, """
+        from Crypto.Cipher import AES
+        from Crypto.Util.Padding import unpad
+        pt = unpad(AES.new(KEY, AES.MODE_CBC, IV).decrypt(CT), 16)
+        print(pt)
+    """)
+    assert "padding_oracle" not in found
+
+
 def test_offline_rsa_script_is_not_interactive(tmp_path):
     found, _ = rules(tmp_path, """
         from Crypto.Util.number import getPrime

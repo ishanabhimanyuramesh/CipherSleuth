@@ -559,6 +559,30 @@ def rule_secret_sharing(src: PySource) -> List[Finding]:
         confidence=0.75, data={"attack": "collect XOR shares and recombine"})]
 
 
+def rule_padding_oracle(src: PySource) -> List[Finding]:
+    """CBC decryption whose PKCS#7 padding validity is observable: a padding oracle."""
+    text = src.text
+    has_cbc = "MODE_CBC" in text or bool(re.search(r"\bCBC\b", text))
+    uses_pad = (any(_call_name(c).split(".")[-1] == "unpad" for c in src.calls())
+                or "Padding" in text or bool(re.search(r"pkcs ?#?7", text, re.I)))
+    if not (has_cbc and uses_pad):
+        return []
+    line = next((c.lineno for c in src.calls() if _call_name(c).split(".")[-1] in ("unpad", "decrypt")), 1)
+    return [Finding(
+        rule="padding_oracle",
+        title="CBC padding oracle — decrypt any ciphertext without the key",
+        severity="high",
+        description=(
+            "The service decrypts attacker-supplied CBC ciphertext and reveals whether the PKCS#7 padding was valid "
+            "(a boolean, an error message, or a timing difference). That one bit per query decrypts the ciphertext "
+            "byte by byte from the end of each block: for a two-block query [C' || C], CBC gives P = D(C) XOR C', so "
+            "vary C' until the padding is valid, recover one byte of D(C), and XOR with the real previous block. "
+            "CipherSleuth can run this attack for you: "
+            "`ciphersleuth exploit --playbook padding-oracle --target HOST:PORT --allow-network` (or `--demo`)."),
+        evidence=[src.ev(line)], confidence=0.75,
+        data={"interactive": True, "attack": "CBC padding-oracle decryption"})]
+
+
 def rule_interactive_oracle(src: PySource) -> List[Finding]:
     """Top-level: recognise interactive challenges and name the exploitable weakness."""
     tainted = _tainted_names(src)
@@ -567,6 +591,8 @@ def rule_interactive_oracle(src: PySource) -> List[Finding]:
     findings += rule_signature_forgery(src, tainted, interactive is not None)
     findings += rule_hash_oracle(src, tainted)
     findings += rule_secret_sharing(src)
+    if interactive is not None:
+        findings += rule_padding_oracle(src)
     has_crypto = bool(re.search(r"Crypto|hashlib|rsa|ecdsa|pow\s*\(|secrets", src.text))
     if interactive is not None and (findings or has_crypto):
         ev, kind = interactive
