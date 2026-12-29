@@ -5,9 +5,7 @@ engine writes them under generated names, so archive paths never touch disk.
 """
 from __future__ import annotations
 
-import bz2
 import gzip
-import lzma
 import os
 import re
 import stat
@@ -15,11 +13,24 @@ import tarfile
 import zipfile
 from typing import List, Optional, Tuple
 
+try:  # Optional: absent in minimal CPython builds (e.g. Pyodide/WASM)
+    import bz2
+except ImportError:  # pragma: no cover
+    bz2 = None
+try:
+    import lzma
+except ImportError:  # pragma: no cover
+    lzma = None
+
 from ..config import ARCHIVE_MAX_BYTES, ARCHIVE_MAX_DEPTH, ARCHIVE_MAX_FILES, ARCHIVE_MAX_RATIO
 from ..models import DerivedArtifact, Evidence, Finding, Limits, Result
 from .base import Module
 
 CHUNK = 1 << 16
+
+_ARCHIVE_ERRORS = (zipfile.BadZipFile, tarfile.TarError, OSError, EOFError, ValueError, RuntimeError)
+if lzma is not None:
+    _ARCHIVE_ERRORS = _ARCHIVE_ERRORS + (lzma.LZMAError,)
 
 
 class LimitHit(Exception):
@@ -77,6 +88,10 @@ class Archive(Module):
             return False, f"nesting depth limit ({ARCHIVE_MAX_DEPTH}) reached"
         if a.detected_type in ("7-Zip archive", "RAR archive"):
             return False, f"{a.detected_type}: listing needs 7z, not supported for extraction in 1.0"
+        if a.detected_type == "Bzip2 data" and bz2 is None:
+            return False, "Bzip2 support unavailable in this build"
+        if a.detected_type == "XZ data" and lzma is None:
+            return False, "XZ/LZMA support unavailable in this build"
         if ctx.phase == "assisted":
             encrypted = any(f.get("kind") == "encrypted_archive" for f in ctx.artifact_facts)
             if not (encrypted and ctx.candidate_keys):
@@ -97,7 +112,12 @@ class Archive(Module):
                                                       and tarfile.is_tarfile(a.abs_path)):
                 self._tar(a, budget, members, skipped, listing)
             else:
-                opener = {"Gzip data": gzip.open, "Bzip2 data": bz2.open, "XZ data": lzma.open}[a.detected_type]
+                openers = {"Gzip data": gzip.open}
+                if bz2 is not None:
+                    openers["Bzip2 data"] = bz2.open
+                if lzma is not None:
+                    openers["XZ data"] = lzma.open
+                opener = openers[a.detected_type]
                 base = os.path.basename(a.rel_path)
                 inner = re.sub(r"\.(gz|bz2|xz|tgz)$", "", base, flags=re.I) or base + ".out"
                 with opener(a.abs_path, "rb") as f:
@@ -106,7 +126,7 @@ class Archive(Module):
                 listing.append(inner)
         except LimitHit as e:
             limit_msg = str(e)
-        except (zipfile.BadZipFile, tarfile.TarError, OSError, EOFError, lzma.LZMAError, ValueError, RuntimeError) as e:
+        except _ARCHIVE_ERRORS as e:
             res.errors.append(f"archive damaged or unreadable: {e}")
             res.findings.append(Finding(rule="archive_damaged", title="Archive is damaged or truncated",
                                         severity="low", description=str(e)[:300],
