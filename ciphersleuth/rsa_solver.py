@@ -28,6 +28,8 @@ NAMES = {
     "e": "e", "exp": "e", "exponent": "e", "pubexp": "e", "public_exponent": "e",
     "c": "c", "ct": "c", "cipher": "c", "ciphertext": "c", "enc": "c", "encrypted": "c", "cte": "c",
     "p": "p", "q": "q", "d": "d", "phi": "phi", "totient": "phi",
+    "dp": "dp", "dmp1": "dp", "d_p": "dp", "dp1": "dp",
+    "dq": "dq", "dmq1": "dq", "d_q": "dq", "dq1": "dq",
 }
 
 
@@ -42,6 +44,8 @@ class ParamSet:
     q: Optional[int] = None
     d: Optional[int] = None
     phi: Optional[int] = None
+    dp: Optional[int] = None
+    dq: Optional[int] = None
     evidence: List[Evidence] = field(default_factory=list)
 
 
@@ -75,7 +79,8 @@ def _collect(store: Store, cid: int) -> List[ParamSet]:
             ps = per_art.setdefault(a["id"], ParamSet(a["id"], a["display_path"]))
             ps.n, ps.e = ps.n or n, ps.e or e
             ps.evidence.append(Evidence(a["display_path"], None, f"PEM public key, {n.bit_length()}-bit modulus"))
-    return [ps for ps in per_art.values() if ps.n or (ps.e and ps.c)]
+    return [ps for ps in per_art.values()
+            if ps.n or (ps.e and ps.c) or (ps.p and ps.q)]
 
 
 def _read_pem(ws_cls, store, cid, artifact) -> Optional[Tuple[int, int]]:
@@ -123,6 +128,19 @@ def _decrypt(n: int, e: int, c: int, p: int, q: int) -> Optional[int]:
     return m if pow(m, e, n) == c else m  # consistent by construction
 
 
+def _crt_decrypt(p: int, q: int, dp: int, dq: int, c: int) -> Optional[int]:
+    """Decrypt with the CRT private-key components (Garner's recombination)."""
+    if not (p > 1 and q > 1):
+        return None
+    qinv = nt.inverse(q, p)
+    if qinv is None:
+        return None
+    mp = pow(c % p, dp, p)
+    mq = pow(c % q, dq, q)
+    h = (qinv * (mp - mq)) % p
+    return mq + h * q
+
+
 def _from_factors(ps: ParamSet, p: int, q: int, rule: str, title: str, desc: str) -> Optional[Recovery]:
     if p * q != ps.n or not (1 < p < ps.n):
         return None
@@ -141,6 +159,23 @@ def _check_single(ps: ParamSet) -> List[Recovery]:
     out: List[Recovery] = []
     if ps.n and ps.n.bit_length() > MAX_MODULUS_BITS:
         return out
+    # Full CRT private key: p, q, dp, dq supplied (no e, d or factoring needed).
+    if ps.p and ps.q and ps.dp is not None and ps.dq is not None and ps.c is not None:
+        n = ps.n or ps.p * ps.q
+        if n.bit_length() <= MAX_MODULUS_BITS:
+            m = _crt_decrypt(ps.p, ps.q, ps.dp, ps.dq, ps.c)
+            if m is not None and 0 <= m < n:
+                ev = list(ps.evidence) + [Evidence(ps.source, None,
+                    "CRT private-key components dp, dq supplied with the primes")]
+                out.append(Recovery(_finding("rsa_crt_key",
+                    "RSA message decrypted from CRT private key (p, q, dp, dq)", "high",
+                    "The challenge supplied the CRT private-key components dp = d mod (p-1) and "
+                    "dq = d mod (q-1) together with the primes p and q. Decrypting each residue "
+                    "(c^dp mod p, c^dq mod q) and recombining with the CRT (Garner's formula) recovers "
+                    "the message directly \u2014 the public exponent e, the private exponent d and "
+                    "factoring are all unnecessary.", ev, m, "decrypted"),
+                    nt.int_to_bytes(m), ps, "rsa_crt_key"))
+                return out
     # Factors or private exponent supplied directly.
     if ps.n and ps.e and ps.c is not None and ps.d:
         m = pow(ps.c, ps.d, ps.n)
