@@ -488,7 +488,8 @@ def rule_signature_forgery(src: PySource, tainted: Set[str], interactive: bool) 
                 "then for each required message compute its PKCS#1 digest and solve pow(signature, e, n) == digest "
                 "for e by a discrete log modulo n (Pohlig-Hellman over your smooth n, combined with CRT). "
                 "Submit (n, e, message) to pass verification. The flag is served by the challenge, so this needs an "
-                "interactive exploit, not static recovery."),
+                "interactive exploit, not static recovery. CipherSleuth can run this attack for you: "
+                "`ciphersleuth exploit --target HOST:PORT --allow-network` (or `--demo` for a self-contained run)."),
             evidence=[src.ev(call)], confidence=min(conf, 0.95),
             data={"interactive": True, "attack": "chosen-modulus signature forgery",
                   "modulus": modk, "exponent_user_controlled": exp_user}))
