@@ -60,6 +60,11 @@ async function boot() {
     $("run").disabled = false;
     $("sample").disabled = false;
     $("upload").disabled = false;
+    const auto = new URLSearchParams(location.search).get("run");
+    if (auto && SAMPLES.some((s) => s.id === auto)) {
+      $("sample").value = auto;
+      $("run").click();
+    }
   } catch (e) {
     status("Failed to start.", false);
     showError(e);
