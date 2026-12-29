@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CipherSleuth</title>
+<meta name="description" content="CipherSleuth — an automated cryptanalysis and plaintext-recovery framework. Breadth-first file triage plus bounded, mathematically verified RSA and lattice solvers, run locally.">
+<style>
+  :root{
+    --bg:#f6f7fb; --panel:#ffffff; --ink:#131722; --mut:#5b6478; --line:#e4e7ef;
+    --accent:#4338ca; --accent2:#0f766e; --code-bg:#0f172a; --code-ink:#e2e8f0;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#0b1020; --panel:#121829; --ink:#eef1f8; --mut:#9aa3bd; --line:#232c44;
+      --accent:#8b93ff; --accent2:#5eead4; --code-bg:#0a0f1e; --code-ink:#dbe3f4;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0b1020; --panel:#121829; --ink:#eef1f8; --mut:#9aa3bd; --line:#232c44;
+    --accent:#8b93ff; --accent2:#5eead4; --code-bg:#0a0f1e; --code-ink:#dbe3f4;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .wrap{max-width:900px;margin:0 auto;padding:0 20px}
+  header{padding:64px 0 36px;text-align:center}
+  .logo{display:inline-flex;align-items:center;gap:12px;font-weight:800;font-size:15px;
+    letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}
+  .logo .dot{width:12px;height:12px;border-radius:50%;
+    background:linear-gradient(135deg,var(--accent),var(--accent2))}
+  h1{font-size:clamp(34px,6vw,52px);line-height:1.05;margin:18px 0 10px;letter-spacing:-.02em}
+  .tag{font-size:clamp(17px,2.6vw,20px);color:var(--mut);max-width:60ch;margin:0 auto 26px}
+  .cta{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+  .btn{display:inline-block;padding:12px 20px;border-radius:12px;font-weight:650;
+    text-decoration:none;border:1px solid var(--line)}
+  .btn.primary{background:var(--accent);color:#fff;border-color:transparent}
+  .btn.ghost{background:var(--panel);color:var(--ink)}
+  .note{margin:26px auto 0;max-width:62ch;font-size:14px;color:var(--mut);
+    background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+  section{padding:30px 0;border-top:1px solid var(--line)}
+  h2{font-size:22px;margin:0 0 14px}
+  .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card h3{margin:0 0 6px;font-size:16px}
+  .card p{margin:0;color:var(--mut);font-size:14.5px}
+  pre{background:var(--code-bg);color:var(--code-ink);padding:16px 18px;border-radius:12px;
+    overflow-x:auto;font:13.5px ui-monospace,SFMono-Regular,Menlo,monospace}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  ul.features{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+  ul.features li{padding-left:26px;position:relative;color:var(--mut)}
+  ul.features li::before{content:"";position:absolute;left:4px;top:9px;width:8px;height:8px;
+    border-radius:50%;background:var(--accent2)}
+  ul.features b{color:var(--ink)}
+  footer{padding:36px 0 56px;color:var(--mut);font-size:13.5px;text-align:center;border-top:1px solid var(--line)}
+  a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><span class="dot"></span> CipherSleuth</div>
+    <h1>Automated cryptanalysis &amp; plaintext recovery</h1>
+    <p class="tag">A breadth-first triage pipeline over files and their derived artifacts, plus bounded,
+       mathematically verified RSA and lattice solvers — with a local web UI and automatic write-ups
+       on every recovery.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/ishanabhimanyuramesh/CipherSleuth">View on GitHub</a>
+      <a class="btn ghost" href="CipherSleuth-Project-Report.html">Read the project report</a>
+    </div>
+    <p class="note">CipherSleuth is a <b>locally run</b> tool, not a hosted service. This page is a static
+       showcase; the application itself runs on your own machine, bound to <code>127.0.0.1</code> with a
+       per-session token, so it never exposes your files to the network.</p>
+  </header>
+
+  <section>
+    <h2>What it does</h2>
+    <ul class="features">
+      <li><b>Triage pipeline</b> — file identification, encodings, classical ciphers, XOR, archive extraction, and static source inspection (supplied code is never executed).</li>
+      <li><b>RSA weaknesses</b> — small exponent, close primes (Fermat), Wiener, shared-prime GCD, common modulus, Håstad broadcast, CM primes, and bounded general factoring.</li>
+      <li><b>Lattice toolkit</b> — a self-contained LLL reduction and a Hidden Number Problem solver powering static PKCS#1 v1.5 padding-oracle recovery.</li>
+      <li><b>Verified, bounded</b> — every recovery is checked mathematically before it is reported, and every stage runs under explicit resource limits.</li>
+      <li><b>Dual-audience write-ups</b> — each solve produces a beginner walkthrough and a technical replication report.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Run it locally</h2>
+    <p style="color:var(--mut);margin-top:0">Clone the repository and start the loopback web UI:</p>
+<pre>git clone https://github.com/ishanabhimanyuramesh/CipherSleuth.git
+cd CipherSleuth
+python -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -e .
+ciphersleuth serve            # open http://127.0.0.1:8765/
+
+# or from the command line:
+ciphersleuth scan path/to/files</pre>
+    <p style="color:var(--mut)">A <code>Dockerfile</code> is included for containerized self-hosting.</p>
+  </section>
+
+  <section>
+    <h2>Learn more</h2>
+    <div class="grid">
+      <a class="card" href="https://github.com/ishanabhimanyuramesh/CipherSleuth" style="text-decoration:none">
+        <h3>Source &amp; README →</h3><p>The full codebase, tests, and sample bundles.</p></a>
+      <a class="card" href="CipherSleuth-Project-Report.html" style="text-decoration:none">
+        <h3>Project report →</h3><p>Mathematical foundations, architecture, security, and results.</p></a>
+    </div>
+  </section>
+
+  <footer>
+    CipherSleuth — open-source automated cryptanalysis. Runs locally; this page is a static showcase.
+  </footer>
+</div>
+</body>
+</html>
