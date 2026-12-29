@@ -10,3 +10,7 @@ __pycache__/
 /output.txt.txt
 /Sample Document.pdf
 /CipherSleuth UI mockups.pdf
+
+# Python build artifacts
+/build/
+*.egg-info/
