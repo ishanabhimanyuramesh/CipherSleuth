@@ -1,8 +1,10 @@
 """Unit tests for the CRT private-key RSA attack (p, q, dp, dq -> plaintext)."""
 from __future__ import annotations
 
+import pytest
+
 from ciphersleuth import rsa_solver
-from ciphersleuth.rsa_solver import ParamSet, _crt_decrypt, _check_single
+from ciphersleuth.rsa_solver import ParamSet, _crt_decrypt, _check_single, resolve_role
 
 
 # A small but genuine CRT key, generated so that dp = d mod (p-1), dq = d mod (q-1).
@@ -34,3 +36,36 @@ def test_check_single_emits_crt_key_finding_without_n_or_e():
 
 def test_crt_decrypt_rejects_degenerate_primes():
     assert _crt_decrypt(1, Q, DP, DQ, C) is None
+
+
+@pytest.mark.parametrize("name,role", [
+    ("n", "n"), ("N", "n"), ("modulus", "n"), ("rsa_n", "n"), ("mod", "n"),
+    ("e", "e"), ("exponent", "e"), ("public_exponent", "e"), ("pubexp", "e"),
+    ("c", "c"), ("ct", "c"), ("cipher", "c"), ("ciphertext", "c"), ("enc", "c"),
+    ("p", "p"), ("prime1", "p"), ("prime_p", "p"), ("factor1", "p"), ("p1", "p"),
+    ("q", "q"), ("prime2", "q"), ("prime_q", "q"), ("factor2", "q"), ("p2", "q"),
+    ("d", "d"), ("private_exponent", "d"), ("privkey", "d"),
+    ("phi", "phi"), ("totient", "phi"), ("lambda", "phi"),
+    ("dp", "dp"), ("d_p", "dp"), ("dmp1", "dp"), ("d_mod_p", "dp"),
+    ("dq", "dq"), ("d_q", "dq"), ("dmq1", "dq"), ("d_mod_q", "dq"),
+])
+def test_resolve_role_maps_parallels(name, role):
+    assert resolve_role(name) == role
+
+
+@pytest.mark.parametrize("name", [
+    "m", "message", "plaintext", "seed", "flag", "nonce", "key", "iv",
+    "salt", "g", "hash", "modinv", "",
+])
+def test_resolve_role_ignores_non_rsa_names(name):
+    assert resolve_role(name) is None
+
+
+def test_collect_style_derivation_fills_missing_modulus():
+    # With the primes present but no modulus named, the CRT key still decrypts
+    # because n is derived as p * q inside the attack.
+    ps = ParamSet(artifact_id=1, source="chal.txt",
+                  c=C, p=P, q=Q, dp=DP, dq=DQ)
+    assert ps.n is None
+    recoveries = _check_single(ps)
+    assert recoveries and recoveries[0].plaintext == PLAINTEXT

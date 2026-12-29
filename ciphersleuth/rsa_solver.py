@@ -9,6 +9,7 @@ or open-ended search.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -22,15 +23,76 @@ MAX_MODULUS_BITS = 8192
 MODULE = "rsa"
 VERSION = "0.1"
 
-# Variable names, lowercased, mapped to their role.
-NAMES = {
-    "n": "n", "modulus": "n", "nn": "n",
-    "e": "e", "exp": "e", "exponent": "e", "pubexp": "e", "public_exponent": "e",
-    "c": "c", "ct": "c", "cipher": "c", "ciphertext": "c", "enc": "c", "encrypted": "c", "cte": "c",
-    "p": "p", "q": "q", "d": "d", "phi": "phi", "totient": "phi",
-    "dp": "dp", "dmp1": "dp", "d_p": "dp", "dp1": "dp",
-    "dq": "dq", "dmq1": "dq", "d_q": "dq", "dq1": "dq",
-}
+# RSA roles are placeholders: a challenge may call its variables anything, so we
+# map arbitrary names onto roles rather than demanding one fixed spelling. The
+# resolver below is checked in order, so a compound name (dp, dq, phi) resolves
+# before the single-letter role it contains (d, p, q).
+#
+# Each entry is (role, exact-synonym set, regex for numbered/affixed variants).
+# Names are first normalised to a compact lowercase alphanumeric token, e.g.
+# "Public_Exponent" -> "publicexponent", "N (modulus)" -> "nmodulus".
+_ROLES: List[Tuple[str, set, "re.Pattern"]] = [
+    ("dp",  {"dp", "dmp1", "dp1", "dmodp", "dmodp1"},
+            re.compile(r"d[_]?p(art|rime)?[0-9]*")),
+    ("dq",  {"dq", "dmq1", "dq1", "dmodq", "dmodq1"},
+            re.compile(r"d[_]?q(art|rime)?[0-9]*")),
+    ("phi", {"phi", "totient", "tot", "lambda", "eulerphi", "euler", "phin"},
+            re.compile(r"(phi|totient|lambda)[0-9]*")),
+    ("n",   {"n", "nn", "modulus", "mod", "modn", "rsamodulus", "pubmod",
+             "publicmodulus", "nmodulus", "bign"},
+            re.compile(r"(rsa[_]?)?(n|modulus|modn)[0-9]*")),
+    ("e",   {"e", "ee", "exp", "exponent", "pubexp", "publicexponent",
+             "pubexponent", "encexp", "encryptionexponent", "publickey",
+             "pubkey", "pubexp0"},
+            re.compile(r"(pub(lic)?[_]?)?(e|exp(onent)?)[0-9]*")),
+    ("d",   {"d", "dd", "privexp", "privateexponent", "privexponent",
+             "privatekey", "privkey", "secretexponent", "decexp",
+             "decryptionexponent", "privexponent0"},
+            re.compile(r"(priv(ate)?|secret|dec(ryption)?)[_]?(d|exp(onent)?)[0-9]*")),
+    ("c",   {"c", "ct", "cte", "ctext", "cipher", "ciphertext", "ciphered",
+             "enc", "encrypted", "encryptedmessage", "encmsg", "cenc", "y",
+             "ciph", "cyphertext", "cypher"},
+            re.compile(r"(c(t|text)?|c?[iy]pher(text)?|enc(rypted|_?msg|_?message)?)[0-9]*")),
+    ("p",   {"p", "p1", "prime", "prime1", "primep", "firstprime", "fac",
+             "fac1", "facp", "factor", "factor1", "factorp", "primea", "pa"},
+            re.compile(r"(first)?(prime|factor|fac|p)[_]?(1|p|a)?")),
+    ("q",   {"q", "q1", "p2", "prime2", "primeq", "secondprime", "fac2",
+             "facq", "factor2", "factorq", "primeb", "pb", "qb"},
+            re.compile(r"(second)?(prime|factor|fac|p|q)[_]?(2|q|b)")),
+]
+
+# Prefixes stripped before a second resolution attempt (e.g. "rsa_n", "the_c").
+_STRIP_PREFIX = re.compile(r"^(rsa|key|the|my|val|value|chal|challenge|given|param)")
+
+
+def _normalize(name: str) -> str:
+    """Lowercase and drop every non-alphanumeric character to a compact token."""
+    return re.sub(r"[^a-z0-9]", "", str(name).lower())
+
+
+def resolve_role(name: str) -> Optional[str]:
+    """Map an arbitrary challenge variable name onto an RSA role, or None.
+
+    Matches exact synonyms first, then retries after stripping a leading
+    qualifier, then falls back to per-role regexes for numbered/affixed
+    variants. Returns None for names that do not look like an RSA parameter,
+    so unrelated variables (message, seed, flag, nonce, ...) are left alone.
+    """
+    compact = _normalize(name)
+    if not compact:
+        return None
+    for role, syns, _pat in _ROLES:
+        if compact in syns:
+            return role
+    stripped = _STRIP_PREFIX.sub("", compact)
+    if stripped and stripped != compact:
+        for role, syns, _pat in _ROLES:
+            if stripped in syns:
+                return role
+    for role, _syns, pat in _ROLES:
+        if pat.fullmatch(compact) or (stripped and pat.fullmatch(stripped)):
+            return role
+    return None
 
 
 @dataclass
@@ -57,7 +119,7 @@ def _collect(store: Store, cid: int) -> List[ParamSet]:
         d = f.get("data", {})
         if d.get("value_type") != "int" or "value" not in d:
             continue
-        role = NAMES.get(str(d.get("name", "")).lower())
+        role = resolve_role(d.get("name", ""))
         if role is None:
             continue
         aid = f["artifact_id"]
@@ -79,6 +141,19 @@ def _collect(store: Store, cid: int) -> List[ParamSet]:
             ps = per_art.setdefault(a["id"], ParamSet(a["id"], a["display_path"]))
             ps.n, ps.e = ps.n or n, ps.e or e
             ps.evidence.append(Evidence(a["display_path"], None, f"PEM public key, {n.bit_length()}-bit modulus"))
+    # Structural inference: roles are tied together by the RSA relations, not
+    # only by their names. If the primes are present but the modulus was never
+    # named, derive it; if n and one prime are present, derive the other.
+    for ps in per_art.values():
+        if ps.p and ps.q and ps.n is None:
+            ps.n = ps.p * ps.q
+            ps.evidence.append(Evidence(ps.source, None, "n derived as p * q"))
+        elif ps.n and ps.p and ps.q is None and ps.n % ps.p == 0:
+            ps.q = ps.n // ps.p
+            ps.evidence.append(Evidence(ps.source, None, "q derived as n / p"))
+        elif ps.n and ps.q and ps.p is None and ps.n % ps.q == 0:
+            ps.p = ps.n // ps.q
+            ps.evidence.append(Evidence(ps.source, None, "p derived as n / q"))
     return [ps for ps in per_art.values()
             if ps.n or (ps.e and ps.c) or (ps.p and ps.q)]
 
