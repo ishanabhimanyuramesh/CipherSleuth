@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import re
 from typing import Any, Dict, List, Tuple
 
@@ -9,7 +10,69 @@ from ..config import MAX_PARSE_BYTES
 from ..models import DerivedArtifact, Evidence, Finding, Result
 from .base import Module
 
-ASSIGN_RX = re.compile(r"^\s*([A-Za-z_]\w{0,63})\s*=\s*(.+?)\s*$")
+ASSIGN_RX = re.compile(r"^\s*([A-Za-z_]\w{0,63})\s*[:=]\s*(.+?)\s*$")
+# A bare big integer, decimal or 0x-hex, optionally wrapped in quotes — the way
+# CTF challenge files commonly present an RSA modulus/ciphertext.
+NUMERIC_RX = re.compile(r"^[\"']?(0[xX][0-9a-fA-F]+|[0-9]{1,4096})[\"']?$")
+
+
+def as_number(raw: str):
+    """Coerce a decimal or 0x-hex token (optionally quoted) to int, else None."""
+    m = NUMERIC_RX.match(raw.strip())
+    if not m:
+        return None
+    tok = m.group(1)
+    try:
+        return int(tok, 16) if tok[:2].lower() == "0x" else int(tok)
+    except ValueError:
+        return None
+
+
+_NAME_RX = re.compile(r"^[A-Za-z_]\w{0,63}$")
+
+
+def coerce_value(rhs: str):
+    """Interpret an assignment's right-hand side: Python literal, or a big
+    integer written as a decimal / 0x-hex token (quoted or not)."""
+    try:
+        v = ast.literal_eval(rhs)
+    except (ValueError, SyntaxError, MemoryError, RecursionError, TypeError):
+        v = None
+    if isinstance(v, str):
+        num = as_number(v)          # e.g. n = "0x1234" or "12345"
+        return num if num is not None else v
+    if v is not None:
+        return v
+    num = as_number(rhs)            # literal_eval choked but it is a number
+    if num is not None:
+        return num
+    if not rhs[:1].isdigit() and len(rhs) <= 256:
+        return rhs                 # unquoted value: keep as a plain string
+    return None
+
+
+def json_assignments(text: str):
+    """If the file is a JSON object, return its scalar entries as
+    (line_no, name, value) assignments, coercing numeric strings to int."""
+    s = text.strip()
+    if not s or s[0] != "{":
+        return None
+    try:
+        obj = json.loads(s)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(obj, dict):
+        return None
+    out = []
+    for k, v in obj.items():
+        if not isinstance(k, str) or not _NAME_RX.match(k) or isinstance(v, bool):
+            continue
+        if isinstance(v, int):
+            out.append((None, k, v))
+        elif isinstance(v, str):
+            num = as_number(v)
+            out.append((None, k, num if num is not None else v))
+    return out or None
 KEY_RX = re.compile(
     r"^\s*(?:the\s+)?(key|password|passphrase|pass|secret|pwd|xor[_ ]?key|vigen[eè]re[_ ]?key|aes[_ ]?key|iv|nonce)"
     r"\s*(?:is)?\s*[:=]\s*[\"']?([^\s\"']{2,128})[\"']?\s*$", re.I)
@@ -110,38 +173,44 @@ class Strings(Module):
         text = raw.decode("utf-8", "replace")
         lines = text.splitlines()
         nonempty = [l for l in lines if l.strip()]
-        parsed = []
-        for i, line in enumerate(lines, 1):
-            m = ASSIGN_RX.match(line)
-            if m:
-                try:
-                    value = ast.literal_eval(m.group(2))
-                except (ValueError, SyntaxError, MemoryError, RecursionError, TypeError):
-                    value = None
-                    if not m.group(2)[:1].isdigit() and len(m.group(2)) <= 256:
-                        # Unquoted value: keep as a plain string assignment.
-                        value = m.group(2)
-                if value is not None:
-                    parsed.append((i, m.group(1), value))
-            k = KEY_RX.match(line)
-            if k:
-                name, value = k.group(1).lower().replace(" ", "_"), k.group(2)
-                fact_kind = "iv_value" if name in ("iv", "nonce") else "candidate_key"
-                res.facts.append({"kind": fact_kind, "name": name, "value": value,
-                                  "path": a.display_path, "line": i})
-                if fact_kind == "candidate_key":
-                    res.findings.append(Finding(
-                        rule="key_value", title=f"Possible {name} in {a.rel_path.rsplit('/', 1)[-1]}",
-                        severity="low",
-                        description="A line labels a value as a key or password. It may decrypt another artifact; "
-                                    "correlation will try it where it fits.",
-                        evidence=[Evidence(a.display_path, i, line.strip()[:200])], confidence=0.7))
+        parsed = json_assignments(text)
+        if parsed is not None:
+            # A JSON object: every scalar entry counts, so the dump heuristic passes.
+            nonempty = parsed
+        else:
+            parsed = []
+            for i, line in enumerate(lines, 1):
+                m = ASSIGN_RX.match(line)
+                if m:
+                    value = coerce_value(m.group(2))
+                    if value is not None:
+                        parsed.append((i, m.group(1), value))
+                k = KEY_RX.match(line)
+                if k:
+                    name, value = k.group(1).lower().replace(" ", "_"), k.group(2)
+                    fact_kind = "iv_value" if name in ("iv", "nonce") else "candidate_key"
+                    res.facts.append({"kind": fact_kind, "name": name, "value": value,
+                                      "path": a.display_path, "line": i})
+                    if fact_kind == "candidate_key":
+                        res.findings.append(Finding(
+                            rule="key_value", title=f"Possible {name} in {a.rel_path.rsplit('/', 1)[-1]}",
+                            severity="low",
+                            description="A line labels a value as a key or password. It may decrypt another artifact; "
+                                        "correlation will try it where it fits.",
+                            evidence=[Evidence(a.display_path, i, line.strip()[:200])], confidence=0.7))
 
         structured = [p for p in parsed if not isinstance(p[2], str) or p[1].lower() in KEY_NAMES or len(p[2]) >= 16]
-        if structured and len(parsed) >= max(1, len(nonempty) // 2):
+        numeric = [p for p in parsed if isinstance(p[2], int)]
+        # A "dump" is a file that is mostly assignments (a Python/output dump). Only
+        # then do we emit the summary finding and materialise bytes/string artifacts.
+        # Numeric parameters (RSA n/e/c and friends) are surfaced as facts regardless,
+        # so a few integers buried in prose still reach the solvers.
+        dump = bool(structured) and len(parsed) >= max(1, len(nonempty) // 2)
+        emit = structured if dump else numeric
+        if emit:
             ev, names = [], []
-            width = max(len(n) for _, n, _ in parsed)
-            for line_no, name, value in parsed:
+            width = max((len(n) for _, n, _ in parsed), default=1)
+            for line_no, name, value in emit:
                 desc, info = describe(value)
                 names.append(f"{name} ({desc.split(',')[0]})")
                 ev.append(Evidence(a.display_path, line_no, f"{name.ljust(width)} = {desc}"))
@@ -158,21 +227,22 @@ class Strings(Module):
                 if isinstance(value, (bytes, bytearray)) and len(value) >= 16:
                     res.derived.append(DerivedArtifact(
                         name=f"{name}.bin", content=bytes(value),
-                        transformation=f"Python bytes literal `{name}` from {a.display_path}:{line_no}",
+                        transformation=f"bytes literal `{name}` from {a.display_path}:{line_no}",
                         label="decoded"))
                 elif isinstance(value, str) and len(value) >= 16 and name.lower() not in KEY_NAMES:
                     res.derived.append(DerivedArtifact(
                         name=f"{name}.txt", content=value.encode("utf-8", "replace"),
-                        transformation=f"Python string literal `{name}` from {a.display_path}:{line_no}",
+                        transformation=f"string literal `{name}` from {a.display_path}:{line_no}",
                         label="decoded"))
-            n = len(parsed)
-            res.findings.append(Finding(
-                rule="python_repr",
-                title="Parsed " + ", ".join(names),
-                severity="info",
-                description=f"{_count_word(n)} assignment{'s' if n != 1 else ''} recovered from the output file "
-                            "as Python literals.",
-                evidence=ev, confidence=0.99))
+            if dump:
+                n = len(parsed)
+                res.findings.append(Finding(
+                    rule="python_repr",
+                    title="Parsed " + ", ".join(names),
+                    severity="info",
+                    description=f"{_count_word(n)} assignment{'s' if n != 1 else ''} recovered from the file "
+                                "as name/value pairs.",
+                    evidence=ev, confidence=0.99))
         return res
 
 
