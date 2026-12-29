@@ -178,6 +178,17 @@ def test_padding_oracle_needs_interactive(tmp_path):
     assert "padding_oracle" not in found
 
 
+def test_hash_length_extension_recognised(tmp_path):
+    found, _ = rules(tmp_path, """
+        import hashlib
+        def verify(message, mac):
+            return hashlib.sha256(SECRET + message).hexdigest() == mac
+        while True:
+            verify(bytes.fromhex(input()), input())
+    """)
+    assert "hash_length_extension" in found
+
+
 def test_offline_rsa_script_is_not_interactive(tmp_path):
     found, _ = rules(tmp_path, """
         from Crypto.Util.number import getPrime

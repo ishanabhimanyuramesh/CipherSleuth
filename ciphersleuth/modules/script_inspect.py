@@ -583,6 +583,35 @@ def rule_padding_oracle(src: PySource) -> List[Finding]:
         data={"interactive": True, "attack": "CBC padding-oracle decryption"})]
 
 
+def rule_hash_length_extension(src: PySource) -> List[Finding]:
+    """A MAC of the form H(secret || message): forgeable by length extension."""
+    findings = []
+    for call in src.calls():
+        tail = _call_name(call).split(".")[-1]
+        if tail not in HASHES or not call.args:
+            continue
+        arg = call.args[0]
+        if not (isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add)):
+            continue
+        lname = _target_key(arg.left) or ""
+        if not re.search(r"secret|key|flag|token|password|salt", lname, re.I):
+            continue
+        findings.append(Finding(
+            rule="hash_length_extension",
+            title=f"MAC is {tail}(secret || message) — forgeable by length extension",
+            severity="high",
+            description=(
+                "The MAC hashes the secret prepended to the message. Merkle-Damgard hashes (MD5, SHA-1, SHA-256) "
+                "leak their whole state in the digest, so given one valid (message, MAC) pair and the secret's "
+                "length you can append bytes and compute a MAC the server accepts, without knowing the secret. "
+                "CipherSleuth can run this attack for you: "
+                "`ciphersleuth exploit --playbook length-extension --target HOST:PORT --allow-network` (or `--demo`)."),
+            evidence=[src.ev(call)], confidence=0.8,
+            data={"interactive": True, "attack": "hash length-extension forgery", "hash": tail}))
+        break
+    return findings
+
+
 def rule_interactive_oracle(src: PySource) -> List[Finding]:
     """Top-level: recognise interactive challenges and name the exploitable weakness."""
     tainted = _tainted_names(src)
@@ -593,6 +622,20 @@ def rule_interactive_oracle(src: PySource) -> List[Finding]:
     findings += rule_secret_sharing(src)
     if interactive is not None:
         findings += rule_padding_oracle(src)
+        findings += rule_hash_length_extension(src)
+        if rule_lcg_nonce(src):  # an LCG state update is present in a live service
+            findings.append(Finding(
+                rule="prng_predictable",
+                title="Predictable PRNG (LCG) drives a server secret",
+                severity="high",
+                description=(
+                    "Successive values come from a linear congruential generator, whose parameters (a, c, m) are "
+                    "recoverable from a handful of outputs; every later value is then predictable. If the service "
+                    "leaks outputs and gates a secret on the next one, collect a few and predict it. CipherSleuth "
+                    "can run this attack for you: "
+                    "`ciphersleuth exploit --playbook lcg --target HOST:PORT --allow-network` (or `--demo`)."),
+                evidence=interactive[0], confidence=0.75,
+                data={"interactive": True, "attack": "linear-congruential PRNG prediction"}))
     has_crypto = bool(re.search(r"Crypto|hashlib|rsa|ecdsa|pow\s*\(|secrets", src.text))
     if interactive is not None and (findings or has_crypto):
         ev, kind = interactive

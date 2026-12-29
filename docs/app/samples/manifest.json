@@ -78,6 +78,22 @@
       "files": [
         "server.py"
       ]
+    },
+    {
+      "id": "interactive/length-extension",
+      "title": "Hash length extension (interactive)",
+      "tag": "Diagnosis \u00b7 fast",
+      "files": [
+        "server.py"
+      ]
+    },
+    {
+      "id": "interactive/lcg-predict",
+      "title": "Predictable PRNG / LCG (interactive)",
+      "tag": "Diagnosis \u00b7 fast",
+      "files": [
+        "server.py"
+      ]
     }
   ]
 }
