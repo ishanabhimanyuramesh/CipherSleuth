@@ -1,0 +1,67 @@
+{
+  "samples": [
+    {
+      "id": "rsa/small-exponent",
+      "title": "Small public exponent (cube root)",
+      "tag": "RSA \u00b7 fast",
+      "files": [
+        "output.txt"
+      ]
+    },
+    {
+      "id": "rsa/close-primes",
+      "title": "Close primes (Fermat factorisation)",
+      "tag": "RSA \u00b7 fast",
+      "files": [
+        "output.txt"
+      ]
+    },
+    {
+      "id": "rsa/wiener",
+      "title": "Small private exponent (Wiener)",
+      "tag": "RSA \u00b7 fast",
+      "files": [
+        "output.txt"
+      ]
+    },
+    {
+      "id": "rsa/common-modulus",
+      "title": "Common modulus",
+      "tag": "RSA \u00b7 fast",
+      "files": [
+        "msg1.txt",
+        "msg2.txt"
+      ]
+    },
+    {
+      "id": "rsa/shared-prime",
+      "title": "Shared prime (GCD)",
+      "tag": "RSA \u00b7 fast",
+      "files": [
+        "key_a.txt",
+        "key_b.txt"
+      ]
+    },
+    {
+      "id": "rsa/broadcast",
+      "title": "Hastad broadcast (e=3)",
+      "tag": "RSA \u00b7 fast",
+      "files": [
+        "recipient1.txt",
+        "recipient2.txt",
+        "recipient3.txt"
+      ]
+    },
+    {
+      "id": "demo-vigenere",
+      "title": "Vigenere + archive",
+      "tag": "Classical \u00b7 fast",
+      "files": [
+        "cipher.txt",
+        "clue.txt",
+        "encrypt.py",
+        "vault.zip"
+      ]
+    }
+  ]
+}

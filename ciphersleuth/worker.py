@@ -17,7 +17,12 @@ from typing import Optional
 from .models import ArtifactInfo, Limits, Result
 from .modules import base as _base
 
-_CTX = mp.get_context("fork" if sys.platform.startswith("linux") else "spawn")
+try:
+    # Unavailable in some sandboxes (e.g. WebAssembly/Pyodide), where only
+    # inline isolation is used; fall back to inline there.
+    _CTX = mp.get_context("fork" if sys.platform.startswith("linux") else "spawn")
+except (ValueError, ImportError, OSError):
+    _CTX = None
 
 
 @dataclass
@@ -68,7 +73,7 @@ def _child(spec: str, info: ArtifactInfo, ctx, limits: Limits, q) -> None:
 def run_job(spec: str, info: ArtifactInfo, ctx: "_base.Context", limits: Limits,
             isolation: str = "process") -> JobOutcome:
     start = time.monotonic()
-    if isolation == "inline":
+    if isolation == "inline" or _CTX is None:
         from .modules import load
         try:
             result = load(spec).run(info, ctx)
