@@ -37,6 +37,13 @@ def cs_solve(workdir):
                           "attack": (f.get("data") or {}).get("attack"),
                           "interactive": bool((f.get("data") or {}).get("interactive"))}
                          for f in rep["findings"]],
+            "recovered": [
+                {"title": f["title"], "rule": f["rule"],
+                 "value": next((e["excerpt"] for e in f.get("evidence", [])
+                                if e.get("path") == "recovered"), None)}
+                for f in rep["findings"]
+                if f.get("label") in ("decrypted", "candidate_plaintext")
+            ],
             "summary": rep["challenge"].get("summary") or {},
         }
         if out["solved"]:
@@ -150,6 +157,26 @@ function render(res, label, secs) {
 
   const vals = $("r-values");
   vals.innerHTML = "";
+  const recovered = (res.recovered || []).filter((r) => r.value);
+  if (recovered.length) {
+    const lab = document.createElement("div");
+    lab.className = "vlabel";
+    lab.textContent = "Recovered plaintext";
+    vals.append(lab);
+    for (const r of recovered) {
+      const d = document.createElement("div");
+      d.className = "big";
+      d.textContent = r.value;
+      d.title = r.title;
+      vals.append(d);
+    }
+  }
+  if (res.candidates.length) {
+    const lab = document.createElement("div");
+    lab.className = "vlabel";
+    lab.textContent = "Flag candidates";
+    vals.append(lab);
+  }
   for (const c of res.candidates) {
     const d = document.createElement("div");
     d.className = "big" + (c.state === "verified" ? "" : " cand");
