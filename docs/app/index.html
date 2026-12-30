@@ -7,7 +7,7 @@
 <meta name="description" content="Run CipherSleuth entirely in your browser via WebAssembly. No server, no uploads leave your machine.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@300;400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg:#f8f8f5; --bg2:#eef0ea; --panel:#fdfdfb; --panel2:#f3f4ee;
@@ -18,7 +18,7 @@
     --info:#2f5aa8; --infobg:#e9eef9; --infoln:#bcccec;
     --shadow:0 1px 2px rgba(27,35,64,.04), 0 8px 24px -14px rgba(27,35,64,.18);
     --shadow-lift:0 2px 4px rgba(27,35,64,.06), 0 18px 40px -18px rgba(27,35,64,.30);
-    --serif:"Fraunces",Georgia,"Times New Roman",serif;
+    --serif:"Spectral",Georgia,"Times New Roman",serif;
     --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   }
@@ -54,10 +54,10 @@
 
   .logo{display:inline-flex;align-items:center;gap:12px;margin-bottom:26px}
   .logo .mark{width:30px;height:30px;flex:0 0 auto}
-  .logo .name{font-family:var(--serif);font-weight:600;font-size:22px;letter-spacing:-.01em;color:var(--ink)}
+  .logo .name{font-family:var(--serif);font-weight:500;font-size:22px;letter-spacing:0;color:var(--ink)}
 
-  h1{font-family:var(--serif);font-weight:500;font-size:clamp(40px,8vw,72px);
-    line-height:1.02;letter-spacing:-.02em;margin:0 0 18px}
+  h1{font-family:var(--serif);font-weight:300;font-size:clamp(40px,8.2vw,74px);
+    line-height:1.04;letter-spacing:-.015em;margin:0 0 18px}
   .sub{color:var(--mut);margin:0 0 6px;max-width:60ch;font-size:17px;line-height:1.55}
   .rule{width:66px;height:4px;background:var(--gold);border-radius:2px;margin:22px 0 0}
 
@@ -117,7 +117,7 @@
 
   .hidden{display:none !important}
 
-  h2.r-title{font-family:var(--serif);font-weight:500;font-size:30px;letter-spacing:-.01em;
+  h2.r-title{font-family:var(--serif);font-weight:400;font-size:31px;letter-spacing:-.005em;
     margin:0 0 14px}
 
   .verdict{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
@@ -145,7 +145,7 @@
   .copy.done{color:#fff;background:var(--teal);border-color:var(--teal)}
 
   .diag{border:1px solid var(--infoln);background:var(--infobg);border-radius:14px;padding:16px 20px;margin:12px 0}
-  .diag h3{margin:0 0 10px;font-family:var(--serif);font-weight:600;font-size:16px;color:var(--info)}
+  .diag h3{margin:0 0 10px;font-family:var(--serif);font-weight:500;font-size:17px;color:var(--info)}
   .diag-item{padding:10px 0;border-top:1px solid var(--infoln)}
   .diag-item:first-of-type{border-top:none;padding-top:2px}
   .diag-h{font-weight:600;font-size:14px;margin-bottom:4px;color:var(--ink)}
