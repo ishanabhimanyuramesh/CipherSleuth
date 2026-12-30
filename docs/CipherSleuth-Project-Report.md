@@ -1,13 +1,13 @@
 # CipherSleuth — Project Report
 
-**Automated cryptanalysis and plaintext recovery for encrypted files**
+**A basic RSA solver, with a supporting cryptanalysis and plaintext-recovery pipeline**
 
 | | |
 |---|---|
 | Project | CipherSleuth |
 | Version | 0.1.0 |
 | Language / runtime | Python ≥ 3.9 |
-| Report revision | r3 — 2026-12-27 |
+| Report revision | r5 — 2026-12-30 |
 | Status | Living document; updated as the project evolves |
 
 ---
@@ -20,6 +20,7 @@
 | r2 | 2026-12-27 | Repositioned as a general cryptographic file-decryption tool; generalised terminology and results; plain (non-italic) styling. |
 | r3 | 2026-12-27 | Added automatic dual-audience write-ups (a beginner walkthrough and a technical replication report) generated on every successful recovery. |
 | r4 | 2026-12-29 | Added the interactive attack library (recognition plus five automated playbooks) and the Phase 4 strategy loop; repositioned from "RSA solver" to an honest CTF cryptographic weakness scanner and solver. |
+| r5 | 2026-12-30 | Repositioned as **primarily a basic RSA solver** with a supporting cryptanalysis pipeline. Strengthened the RSA core: placeholder variable-name resolution (arbitrary challenge names mapped onto RSA roles), CRT private-key decryption (`p, q, dₚ, d_q` with no `e`/`n`), and wiring of opaque binary ciphertext files (e.g. `flag.enc`) in as the ciphertext so factor-based attacks decrypt end to end. The browser app now displays recovered plaintext even when it is not a `flag{…}` match. |
 
 > This report is maintained alongside the codebase. When a capability is added or changed, the relevant section and this history are updated.
 
@@ -27,7 +28,7 @@
 
 ## 1. Abstract
 
-CipherSleuth is a tool for recovering plaintext from encrypted files in any setting where a cryptographic scheme and its artifacts are available — ciphertext dumps, key files, parameter files, the source that produced them, and archives that contain any of these. It combines a **breadth-first triage pipeline** (file identification, encoding and classical-cipher detection, archive extraction, static source inspection) with a set of **mathematically grounded solvers** for RSA and lattice-based attacks. Every recovery is verified mathematically before it is reported, every module runs under explicit resource limits, and supplied scripts are **never executed**. This report describes the problem the tool addresses, the mathematics and cryptographic algorithms it implements, its architecture and implementation, its security posture, and its measured results — including the end-to-end recovery of plaintext from independently sourced encrypted inputs. On every successful recovery it additionally emits two self-contained HTML write-ups — a plain-language walkthrough and a technical replication report — so a result is legible both to a newcomer and to a practitioner who wants to reproduce it.
+CipherSleuth is **primarily a basic RSA solver**. Given the artifacts of an RSA challenge — a modulus, a public exponent, a ciphertext, and whatever partial private data is supplied (factors, CRT components, a leaked or small private exponent) — it recognises the common parameter and implementation mistakes and recovers the plaintext. Its RSA core covers small-exponent (e-th root), close primes (Fermat), shared and common moduli, Håstad broadcast, Wiener small-`d`, complex-prime (CM) factoring, full CRT private keys, and the correlation of keys with opaque ciphertext files such as `flag.enc`. Around this core it adds a **breadth-first triage pipeline** (file identification, encoding and classical-cipher detection, archive extraction, static source inspection), a **lattice toolkit**, and an **interactive attack library** for oracle-style challenges, so that the same workflow extends beyond RSA when a challenge calls for it. Every recovery is verified mathematically before it is reported, every module runs under explicit resource limits, and supplied scripts are **never executed**. The tool is deliberately *basic* in the sense that it exploits structural weaknesses rather than attempting general factoring: a hardened random modulus is reported as unsolved rather than attacked indefinitely. This report describes the problem the tool addresses, the mathematics and cryptographic algorithms it implements, its architecture and implementation, its security posture, and its measured results — including the end-to-end recovery of plaintext from independently sourced encrypted inputs. On every successful recovery it additionally emits two self-contained HTML write-ups — a plain-language walkthrough and a technical replication report — so a result is legible both to a newcomer and to a practitioner who wants to reproduce it.
 
 ---
 
@@ -288,7 +289,7 @@ A tool that connects to and exploits network services is dual-use, so the capabi
 - **Interactive playbooks assume their default protocol.** A live challenge whose field or option names differ from the defaults needs its protocol dataclass adapted; the attack logic is unchanged.
 - **Pure-Python lattice reduction is slow.** Large instances (≥ 1024-bit, dimension ≥ 80) take minutes; there is no BKZ and no native backend.
 - **Platform-dependent containment.** The `setrlimit` caps are Linux-only; elsewhere isolation relies on the wall-clock timeout and process boundary.
-- **No general factoring.** Factoring is limited to bounded methods; strong moduli are intentionally left unsolved.
+- **No general factoring; not a factoring engine.** Factoring is limited to bounded, structure-exploiting methods; strong moduli are intentionally left unsolved. Random hardened semiprimes — for example the RSA Factoring Challenge numbers (RSA-100 … RSA-617) — are explicitly out of scope: they contain no structural weakness and carry no ciphertext, so the only "solution" is a general Number Field Sieve, which CipherSleuth does not implement. This is the practical boundary of being a *basic* RSA solver.
 - **Coverage gaps.** No Diffie–Hellman checks, no elliptic-curve/ECDSA attacks, no substitution-cipher solver, no Coppersmith small-roots attacks yet.
 
 ### 10.2 Future improvements

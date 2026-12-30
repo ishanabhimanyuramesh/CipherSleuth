@@ -60,7 +60,7 @@
 <section class="cover">
   <div class="kicker">Project Report</div>
   <h1>CipherSleuth</h1>
-  <div class="sub">Automated cryptanalysis and plaintext recovery for encrypted files</div>
+  <div class="sub">A basic RSA solver, with a supporting cryptanalysis and plaintext-recovery pipeline</div>
   <div class="rule"></div>
 
   <!-- hero motif: files -> lattice -> plaintext -->
@@ -101,7 +101,7 @@
 
   <div class="meta">
     <b>Version</b> 0.1.0 &nbsp;·&nbsp; <b>Runtime</b> Python ≥ 3.9 &nbsp;·&nbsp;
-    <b>Report revision</b> r4 — 2026-12-29<br>
+    <b>Report revision</b> r5 — 2026-12-30<br>
     <span style="font-size:8.6pt">Living document — maintained alongside the codebase</span>
   </div>
   <div class="chips">
@@ -117,7 +117,7 @@
 <!-- ===================== ABSTRACT + TOC ===================== -->
 <section>
   <h2>Abstract</h2>
-  <p>CipherSleuth is a tool for recovering plaintext from encrypted files in any setting where a cryptographic scheme and its artifacts are available — ciphertext dumps, key files, parameter files, the source that produced them, and archives that contain any of these. It combines a <b>breadth-first triage pipeline</b> (file identification, encoding and classical-cipher detection, archive extraction, static source inspection) with a set of <b>mathematically grounded solvers</b> for RSA and lattice-based attacks. Every recovery is verified mathematically before it is reported, every module runs under explicit resource limits, and supplied scripts are <b>never executed</b>. This report describes the problem the tool addresses, the mathematics and cryptographic algorithms it implements, its architecture and implementation, its security posture, and its measured results — including the end-to-end recovery of plaintext from independently sourced encrypted inputs. On every successful recovery it additionally emits two self-contained HTML write-ups — a plain-language walkthrough and a technical replication report — so a result is legible both to a newcomer and to a practitioner who wants to reproduce it.</p>
+  <p>CipherSleuth is <b>primarily a basic RSA solver</b>. Given the artifacts of an RSA challenge — a modulus, a public exponent, a ciphertext, and whatever partial private data is supplied (factors, CRT components, a leaked or small private exponent) — it recognises the common parameter and implementation mistakes and recovers the plaintext. Its RSA core covers small-exponent (<i>e</i>-th root), close primes (Fermat), shared and common moduli, Håstad broadcast, Wiener small-<i>d</i>, complex-prime (CM) factoring, full CRT private keys, and the correlation of keys with opaque ciphertext files such as <code>flag.enc</code>. Around this core it adds a <b>breadth-first triage pipeline</b> (file identification, encoding and classical-cipher detection, archive extraction, static source inspection), a <b>lattice toolkit</b>, and an <b>interactive attack library</b> for oracle-style challenges, so that the same workflow extends beyond RSA when a challenge calls for it. Every recovery is verified mathematically before it is reported, every module runs under explicit resource limits, and supplied scripts are <b>never executed</b>. The tool is deliberately <i>basic</i> in the sense that it exploits structural weaknesses rather than attempting general factoring: a hardened random modulus is reported as unsolved rather than attacked indefinitely. This report describes the problem the tool addresses, the mathematics and cryptographic algorithms it implements, its architecture and implementation, its security posture, and its measured results — including the end-to-end recovery of plaintext from independently sourced encrypted inputs. On every successful recovery it additionally emits two self-contained HTML write-ups — a plain-language walkthrough and a technical replication report — so a result is legible both to a newcomer and to a practitioner who wants to reproduce it.</p>
 
   <h3>Contents</h3>
   <table>
@@ -135,6 +135,7 @@
     <tr><td>r2</td><td>2026-12-27</td><td>Repositioned as a general cryptographic file-decryption tool; generalised terminology and results; plain (non-italic) styling; running footer removed.</td></tr>
     <tr><td>r3</td><td>2026-12-27</td><td>Added automatic dual-audience write-ups (a beginner walkthrough and a technical replication report) generated on every successful recovery.</td></tr>
     <tr><td>r4</td><td>2026-12-29</td><td>Added the interactive attack library (recognition plus five automated playbooks) and the strategy loop; repositioned from "RSA solver" to an honest CTF cryptographic weakness scanner and solver.</td></tr>
+    <tr><td>r5</td><td>2026-12-30</td><td>Repositioned as <b>primarily a basic RSA solver</b> with a supporting cryptanalysis pipeline. Strengthened the RSA core: placeholder variable-name resolution (arbitrary challenge names mapped onto RSA roles), CRT private-key decryption (<i>p, q, d<sub>p</sub>, d<sub>q</sub></i> with no <i>e</i>/<i>n</i>), and wiring of opaque binary ciphertext files (e.g. <code>flag.enc</code>) in as the ciphertext so factor-based attacks decrypt end to end. The browser app now displays recovered plaintext even when it is not a <code>flag{…}</code> match.</td></tr>
   </table>
 </section>
 
@@ -564,7 +565,7 @@
     <li><b>Interactive playbooks assume their default protocol.</b> A live challenge whose field or option names differ from the defaults needs its protocol dataclass adapted; the attack logic is unchanged.</li>
     <li><b>Pure-Python lattice reduction is slow.</b> Large instances (≥ 1024-bit, dimension ≥ 80) take minutes; there is no BKZ and no native backend.</li>
     <li><b>Platform-dependent containment.</b> The <code>setrlimit</code> caps are Linux-only; elsewhere isolation relies on the wall-clock timeout and process boundary.</li>
-    <li><b>No general factoring.</b> Factoring is limited to bounded methods; strong moduli are intentionally left unsolved.</li>
+    <li><b>No general factoring; not a factoring engine.</b> Factoring is limited to bounded, structure-exploiting methods; strong moduli are intentionally left unsolved. Random hardened semiprimes — for example the RSA Factoring Challenge numbers (RSA-100 … RSA-617) — are explicitly out of scope: they contain no structural weakness and carry no ciphertext, so the only "solution" is a general Number Field Sieve, which CipherSleuth does not implement. This is the practical boundary of being a <i>basic</i> RSA solver.</li>
     <li><b>Coverage gaps.</b> No Diffie–Hellman checks, no elliptic-curve/ECDSA attacks, no substitution-cipher solver, no Coppersmith small-roots attacks yet.</li>
   </ul>
 
