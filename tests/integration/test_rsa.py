@@ -72,3 +72,43 @@ def test_complex_prime_sample_is_factored(store):
     rep = investigate(store, SAMPLES / "complex-small", isolation="inline", flag_pattern=r"crypto\{[^}]+\}")
     assert [c["value"] for c in rep["candidates"]] == ["crypto{cm_factoring_works}"]
     assert any(f["rule"] == "rsa_complex_prime" for f in rep["findings"])
+
+
+def test_shared_prime_pem_keys_and_binary_ciphertext(store, tmp_path):
+    # Two PEM public keys sharing a prime, and the flag in a binary flag.enc
+    # (no named `c` anywhere) -- the realistic "two pubkeys + flag.enc" layout.
+    from Crypto.PublicKey import RSA
+    from Crypto.Util.number import getPrime, bytes_to_long
+    p = getPrime(512)
+    n1, n2, e = p * getPrime(512), p * getPrime(512), 65537
+    d = tmp_path / "chal"
+    d.mkdir()
+    (d / "pubkey1.txt").write_bytes(RSA.construct((n1, e)).export_key("PEM"))
+    (d / "pubkey2.txt").write_bytes(RSA.construct((n2, e)).export_key("PEM"))
+    flag = b"flag{sh4red_pr1me_g00d}"
+    c = pow(bytes_to_long(flag), e, n1)
+    (d / "flag.enc").write_bytes(c.to_bytes((n1.bit_length() + 7) // 8, "big"))
+
+    rep = investigate(store, d, isolation="inline", flag_pattern=r"flag\{[^}]+\}")
+    assert flag.decode() in [cand["value"] for cand in rep["candidates"]]
+    solved = [f for f in rep["findings"]
+              if f["rule"] == "rsa_shared_prime" and f["label"] == "decrypted"]
+    assert solved, "shared-prime decryption with binary flag.enc did not fire"
+
+
+def test_binary_ciphertext_blob_is_parsed_as_int():
+    from ciphersleuth.rsa_solver import _blob_to_int
+    assert _blob_to_int((123456789 ** 3).to_bytes(16, "big")) == 123456789 ** 3
+    assert _blob_to_int(b"deadbeef" * 3) == int("deadbeef" * 3, 16)   # hex text
+    assert _blob_to_int(str(2 ** 300).encode()) == 2 ** 300           # decimal text
+    assert _blob_to_int(b"") is None
+
+
+def test_loose_ciphertext_assignment_prefers_fitting_modulus():
+    from ciphersleuth.rsa_solver import ParamSet, _assign_loose_ciphertexts
+    small = ParamSet(artifact_id=1, source="k_small", n=10 ** 40, e=65537)
+    big = ParamSet(artifact_id=2, source="k_big", n=10 ** 80, e=65537)
+    c = 10 ** 60  # fits only under the big modulus
+    _assign_loose_ciphertexts([small, big], [(c, "flag.enc")])
+    assert big.c == c and big.c_inferred
+    assert small.c is None  # c >= small.n, so it is not misassigned

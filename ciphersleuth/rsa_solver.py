@@ -108,6 +108,7 @@ class ParamSet:
     phi: Optional[int] = None
     dp: Optional[int] = None
     dq: Optional[int] = None
+    c_inferred: bool = False  # c was taken from an opaque blob, not a named field
     evidence: List[Evidence] = field(default_factory=list)
 
 
@@ -173,6 +174,86 @@ def _read_pem(ws_cls, store, cid, artifact) -> Optional[Tuple[int, int]]:
         return None
 
 
+_MAX_CT_BYTES = 4096
+
+
+def _read_artifact_bytes(cid: int, artifact: Dict, limit: int = _MAX_CT_BYTES + 1) -> Optional[bytes]:
+    try:
+        from . import config
+        ws = Workspace(config.home() / "workspaces" / str(cid))
+        with open(ws.abs_path(artifact["stored_path"]), "rb") as fh:
+            return fh.read(limit)
+    except Exception:
+        return None
+
+
+def _blob_to_int(data: bytes) -> Optional[int]:
+    """Interpret a ciphertext blob as an integer: hex text, decimal text, or
+    raw big-endian bytes."""
+    if not data:
+        return None
+    try:
+        txt = data.decode("ascii").strip()
+    except UnicodeDecodeError:
+        txt = None
+    if txt:
+        hexs = txt[2:] if txt.lower().startswith("0x") else txt
+        if len(hexs) >= 16 and len(hexs) % 2 == 0 and re.fullmatch(r"[0-9a-fA-F]+", hexs):
+            try:
+                return int(hexs, 16)
+            except ValueError:
+                pass
+        if len(txt) >= 20 and re.fullmatch(r"[0-9]+", txt):
+            try:
+                return int(txt)
+            except ValueError:
+                pass
+    return int.from_bytes(data, "big")
+
+
+def _loose_ciphertexts(store: Store, cid: int, arts: Dict[int, Dict],
+                       used_ids: set) -> List[Tuple[int, str]]:
+    """Opaque blobs (e.g. flag.enc) that look like an RSA ciphertext but carry
+    no parameter name, so they are never grouped with the keys they belong to."""
+    out: List[Tuple[int, str]] = []
+    for a in arts.values():
+        if a["id"] in used_ids or a.get("origin") == "derived":
+            continue
+        dt = (a.get("detected_type") or "") + " " + (a.get("mime") or "")
+        if "PEM" in dt or "pem" in dt or "certificate" in dt.lower():
+            continue
+        size = a.get("size") or 0
+        if size < 8 or size > _MAX_CT_BYTES:
+            continue
+        data = _read_artifact_bytes(cid, a)
+        if not data or len(data) > _MAX_CT_BYTES:
+            continue
+        c = _blob_to_int(data)
+        if c is None or c >> 64 == 0:  # too small to be an RSA ciphertext
+            continue
+        out.append((c, a.get("display_path") or a.get("rel_path") or "?"))
+    return out
+
+
+def _assign_loose_ciphertexts(sets: List["ParamSet"], loose: List[Tuple[int, str]]) -> None:
+    """Attach an opaque ciphertext to any key that has a modulus but no c yet,
+    choosing the blob whose byte length best matches the modulus. Marked
+    inferred so a wrong guess (garbage plaintext) can be suppressed later."""
+    if not loose:
+        return
+    for ps in sets:
+        if not ps.n or ps.c is not None:
+            continue
+        nbytes = (ps.n.bit_length() + 7) // 8
+        cands = [(c, src) for (c, src) in loose if 0 < c < ps.n]
+        if not cands:
+            continue
+        c, src = min(cands, key=lambda cs: abs(((cs[0].bit_length() + 7) // 8) - nbytes))
+        ps.c, ps.c_inferred = c, True
+        ps.evidence.append(Evidence(src, None,
+            f"ciphertext ({(c.bit_length() + 7) // 8}-byte integer) read from {src}"))
+
+
 # --------------------------------------------------------------------- checks
 
 def _finding(rule: str, title: str, severity: str, desc: str, evidence, m: Optional[int] = None,
@@ -223,8 +304,12 @@ def _from_factors(ps: ParamSet, p: int, q: int, rule: str, title: str, desc: str
     if ps.e and ps.c is not None:
         m = _decrypt(ps.n, ps.e, ps.c, p, q)
         if m is not None:
-            return Recovery(_finding(rule, title, "high", desc, ev, m, "decrypted"),
-                            nt.int_to_bytes(m), ps, rule)
+            pt = nt.int_to_bytes(m)
+            # An inferred ciphertext (opaque blob, not a named field) that
+            # decrypts to garbage belongs to a different key: don't report it.
+            if not ps.c_inferred or printable_ratio(pt) > 0.9:
+                return Recovery(_finding(rule, title, "high", desc, ev, m, "decrypted"),
+                                pt, ps, rule)
     return Recovery(_finding(rule, title + " (modulus factored)", "high",
                              desc + " The ciphertext or public exponent was not supplied, so only the factors "
                              "were recovered.", ev, conf=0.9), None, ps, rule)
@@ -471,6 +556,11 @@ def run(store: Store, cid: int, ws: Workspace, scope: Dict) -> int:
     sets = _collect(store, cid)
     if not sets:
         return 0
+    # Attach opaque ciphertext blobs (e.g. flag.enc) to the keys they belong to,
+    # so factor-based attacks can go on to decrypt rather than stop at "factored".
+    arts = {a["id"]: a for a in store.artifacts(cid)}
+    used = {ps.artifact_id for ps in sets if ps.artifact_id is not None}
+    _assign_loose_ciphertexts(sets, _loose_ciphertexts(store, cid, arts, used))
     recoveries: List[Recovery] = []
     for ps in sets:
         recoveries += _check_single(ps)
