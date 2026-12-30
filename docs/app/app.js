@@ -5,7 +5,8 @@ let writeups = { beginner: "", technical: "" };
 
 function status(msg, spinning = true) {
   $("status-text").textContent = msg;
-  document.querySelector("#status .spin").style.visibility = spinning ? "visible" : "hidden";
+  const ind = $("status").firstElementChild;
+  if (ind) ind.className = spinning ? "spin" : "dot-ok";
 }
 function showError(e) {
   const box = $("error");
@@ -74,6 +75,7 @@ await micropip.install("./ciphersleuth-0.1.0-py3-none-any.whl", deps=False)
     $("run").disabled = false;
     $("sample").disabled = false;
     $("upload").disabled = false;
+    $("drop").classList.remove("disabled");
     const auto = new URLSearchParams(location.search).get("run");
     if (auto && SAMPLES.some((s) => s.id === auto)) {
       $("sample").value = auto;
@@ -129,15 +131,15 @@ async function runInvestigation(entries, label) {
 }
 
 function render(res, label, secs) {
-  $("r-title").textContent = `Result — ${label}`;
+  $("r-title").textContent = label;
   const verdict = $("r-verdict");
   const diagnoses = (res.findings || []).filter(x => x.interactive);
   if (res.solved) {
-    verdict.innerHTML = `<span class="pill v">solved</span> <span style="color:var(--mut);font-size:14px">plaintext recovered in the browser</span>`;
+    verdict.innerHTML = `<span class="pill v">solved</span><span class="vtext">Plaintext recovered in the browser</span>`;
   } else if (diagnoses.length) {
-    verdict.innerHTML = `<span class="pill d">weakness identified</span> <span style="color:var(--mut);font-size:14px">interactive challenge — the flag is served by a protocol, not in the files</span>`;
+    verdict.innerHTML = `<span class="pill d">weakness identified</span><span class="vtext">Interactive challenge — the flag is served by a protocol, not in the files</span>`;
   } else {
-    verdict.innerHTML = `<span class="pill c">no recovery</span> <span style="color:var(--mut);font-size:14px">no plaintext recovered for these inputs</span>`;
+    verdict.innerHTML = `<span class="pill c">no recovery</span><span class="vtext">No plaintext recovered for these inputs</span>`;
   }
 
   const diag = $("r-diagnosis");
@@ -157,38 +159,49 @@ function render(res, label, secs) {
 
   const vals = $("r-values");
   vals.innerHTML = "";
+  let vi = 0;
+  const addLabel = (t) => { const l = document.createElement("div"); l.className = "vlabel"; l.textContent = t; vals.append(l); };
+  const addValue = (text, cand, title) => {
+    const wrap = document.createElement("div");
+    wrap.className = "bigwrap";
+    const d = document.createElement("div");
+    d.className = "big" + (cand ? " cand" : "");
+    d.textContent = text;
+    d.style.animationDelay = (vi++ * 70) + "ms";
+    if (title) d.title = title;
+    const btn = document.createElement("button");
+    btn.className = "copy";
+    btn.type = "button";
+    btn.textContent = "Copy";
+    btn.addEventListener("click", () => copyText(text, btn));
+    wrap.append(d, btn);
+    vals.append(wrap);
+  };
   const recovered = (res.recovered || []).filter((r) => r.value);
   if (recovered.length) {
-    const lab = document.createElement("div");
-    lab.className = "vlabel";
-    lab.textContent = "Recovered plaintext";
-    vals.append(lab);
-    for (const r of recovered) {
-      const d = document.createElement("div");
-      d.className = "big";
-      d.textContent = r.value;
-      d.title = r.title;
-      vals.append(d);
-    }
+    addLabel("Recovered plaintext");
+    for (const r of recovered) addValue(r.value, false, r.title);
   }
   if (res.candidates.length) {
-    const lab = document.createElement("div");
-    lab.className = "vlabel";
-    lab.textContent = "Flag candidates";
-    vals.append(lab);
-  }
-  for (const c of res.candidates) {
-    const d = document.createElement("div");
-    d.className = "big" + (c.state === "verified" ? "" : " cand");
-    d.textContent = c.value;
-    vals.append(d);
+    addLabel("Flag candidates");
+    for (const c of res.candidates) addValue(c.value, c.state !== "verified");
   }
 
   const s = res.summary || {};
-  $("r-summary").textContent =
-    `${s.files || 0} file(s) · ${s.derived || 0} derived artifact(s) · ` +
-    `${(s.modules_complete || 0)}/${(s.modules || []).length} modules · ` +
-    `engine ${s.elapsed_s ?? "?"}s · wall ${secs.toFixed(1)}s`;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const parts = [
+    plural(s.files || 0, "file"),
+    plural(s.derived || 0, "derived artifact"),
+    `${s.modules_complete || 0}/${(s.modules || []).length} modules`,
+    `engine ${s.elapsed_s ?? "?"}s`,
+    `wall ${secs.toFixed(1)}s`,
+  ];
+  const sum = $("r-summary");
+  sum.innerHTML = "";
+  parts.forEach((p, i) => {
+    if (i) { const d = document.createElement("span"); d.className = "sdot"; sum.append(d); }
+    const span = document.createElement("span"); span.textContent = p; sum.append(span);
+  });
 
   const f = $("r-findings");
   if (res.findings.length) {
@@ -210,8 +223,25 @@ function render(res, label, secs) {
   } else {
     wu.classList.add("hidden");
   }
-  $("results").classList.remove("hidden");
-  $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+  const panel = $("results");
+  panel.classList.remove("hidden", "reveal");
+  void panel.offsetWidth;            // reflow so the animation replays each run
+  panel.classList.add("reveal");
+  panel.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function copyText(text, btn) {
+  const done = () => { btn.classList.add("done"); btn.textContent = "Copied"; setTimeout(() => { btn.classList.remove("done"); btn.textContent = "Copy"; }, 1400); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
+  } else { fallbackCopy(text, done); }
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.append(ta); ta.select();
+  try { document.execCommand("copy"); done(); } catch (e) {}
+  ta.remove();
 }
 
 function selectTab(which) {
@@ -233,17 +263,98 @@ $("run").addEventListener("click", async () => {
   runInvestigation(entries, s.title);
 });
 
-$("upload").addEventListener("change", async () => {
-  const files = [...$("upload").files];
+async function processFiles(fileList) {
+  const files = [...fileList];
   if (!files.length) return;
+  const sub = $("drop-sub");
+  sub.textContent = files.length === 1 ? files[0].name : `${files.length} files selected`;
   const entries = [];
   for (const file of files) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     entries.push({ name: file.name.replace(/[^\w.\-]+/g, "_"), bytes });
   }
   runInvestigation(entries, files.length === 1 ? files[0].name : `${files.length} uploaded files`);
-});
+}
+
+function dropReady() { return !$("upload").disabled; }
+
+(function wireDropzone() {
+  const drop = $("drop");
+  const input = $("upload");
+  input.addEventListener("change", () => processFiles(input.files));
+  drop.addEventListener("click", () => { if (dropReady()) input.click(); });
+  drop.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && dropReady()) { e.preventDefault(); input.click(); }
+  });
+  let depth = 0;
+  const show = (on) => drop.classList.toggle("drag", on && dropReady());
+  ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => {
+    e.preventDefault(); if (ev === "dragenter") depth++; show(true);
+  }));
+  drop.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; show(false); } });
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault(); depth = 0; show(false);
+    if (dropReady() && e.dataTransfer && e.dataTransfer.files.length) processFiles(e.dataTransfer.files);
+  });
+  // block the page from navigating away if a file is dropped outside the zone
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => e.preventDefault());
+})();
 
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => selectTab(t.dataset.w)));
+
+/* ---- decorative mosaic motif ---- */
+function mulberry32(seed) {
+  return function () {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const MOSAIC = [  // [color, weight]
+  ["#1d2746", 7], ["#141b33", 4], ["#3a56a8", 5], ["#c3d0ea", 5],
+  ["#c4932f", 4], ["#e6d3a1", 3], ["#2d7d6e", 3], ["#cfe3d6", 3], ["#eed3cd", 2],
+];
+function pickColor(r) {
+  const total = MOSAIC.reduce((a, [, w]) => a + w, 0);
+  let x = r * total;
+  for (const [c, w] of MOSAIC) { if ((x -= w) <= 0) return c; }
+  return MOSAIC[0][0];
+}
+function mosaicSVG(cx, cy, a0, a1, seed) {
+  const S = 440, rnd = mulberry32(seed);
+  const rings = [];
+  for (let r = 150; r <= 445; r += 27) rings.push(r);
+  let cells = "";
+  const rad = (d) => d * Math.PI / 180;
+  for (const r of rings) {
+    const step = 27, arc = r * (rad(a1) - rad(a0));
+    const n = Math.max(2, Math.round(arc / step));
+    for (let k = 0; k <= n; k++) {
+      if (rnd() < 0.12) continue;                 // organic gaps
+      const th = rad(a0) + (rad(a1) - rad(a0)) * (k / n);
+      const x = cx + r * Math.cos(th), y = cy + r * Math.sin(th);
+      const s = 18.5, col = pickColor(rnd());
+      const deg = th * 180 / Math.PI;
+      cells += `<rect x="${(x - s / 2).toFixed(1)}" y="${(y - s / 2).toFixed(1)}" width="${s}" height="${s}" rx="3" fill="${col}" transform="rotate(${deg.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})"/>`;
+    }
+  }
+  return `<svg viewBox="0 0 ${S} ${S}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${cells}</svg>`;
+}
+function paintDeco() {
+  const specs = {
+    "deco-tr": [440, 0, 90, 180, 101],
+    "deco-bl": [0, 440, 270, 360, 202],
+    "deco-tl": [0, 0, 0, 90, 303],
+    "deco-br": [440, 440, 180, 270, 404],
+  };
+  for (const [id, [cx, cy, a0, a1, seed]] of Object.entries(specs)) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = mosaicSVG(cx, cy, a0, a1, seed);
+  }
+  requestAnimationFrame(() => document.querySelectorAll(".deco").forEach((d) => d.classList.add("in")));
+}
+paintDeco();
 
 boot();
